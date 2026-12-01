@@ -30,6 +30,10 @@
       why: 'Ten per section at about a minute each, the pace of most campus tests.' },
     'apt-weak': { tool: 'Aptitude', title: '10 questions on your weakest topic', minutes: 10, open: { tool: 'aptitude', practice: { count: 10, weakest: true } },
       why: 'Picks the topic you get wrong most often from your aptitude history. With no history yet, you get a mixed set.' },
+    'apt-code': { tool: 'Aptitude', title: '10 pseudocode questions', minutes: 15, open: { tool: 'aptitude', practice: { count: 10, sections: ['code'] } },
+      why: 'Many IT services tests have a pseudocode section: trace loops, conditions and functions by hand. A worked trace follows each answer.' },
+    'sjt-practice': { tool: 'Situational judgement', title: 'Situational judgement: 5 workplace scenarios', minutes: 10, open: { tool: 'sjt' },
+      why: 'Many employers add a situational judgement test to the online assessment. Judge four responses to a workplace problem, then see the reason behind each rating.' },
     'drill-maths': { tool: 'Maths drill', title: 'Case maths: 10 quick questions', minutes: 10, open: { tool: 'drill', skills: ['percent', 'change', 'margin', 'breakeven', 'estimate'] },
       why: 'Percentages, margins, break-evens and estimates: the arithmetic every case asks for, with a shortcut after each answer.' },
     'warmup': { tool: 'Cases', title: 'Guided warm-up: More tickets, less money', minutes: 10, open: { tool: 'warmup' },
@@ -102,13 +106,13 @@
   function candidates(round, role, { warmupDone = false, minutes = DEFAULT_MINUTES } = {}) {
     const short = minutes < 45;
     switch (round) {
-      case 'aptitude': return minutes <= 10 ? ['apt-mixed'] : minutes <= 20 ? ['apt-mock-short', 'apt-weak'] : ['apt-mock', 'apt-weak', 'move-triage', 'apt-mixed', 'drill-maths', ...(minutes >= 45 ? ['move-number-sense'] : [])];
+      case 'aptitude': return minutes <= 10 ? ['apt-mixed'] : minutes <= 20 ? ['apt-mock-short', 'apt-weak'] : ['apt-mock', 'apt-weak', 'move-triage', 'apt-mixed', 'drill-maths', ...(minutes >= 45 ? ['move-number-sense'] : []), 'sjt-practice', 'apt-code'];
       case 'case': return short ? (warmupDone ? ['drill-maths', 'move-split-it', 'move-so-what', 'bh-motivation', 'move-number-sense', 'move-one-question'] : ['warmup', 'drill-maths', 'move-split-it', 'move-so-what', 'move-number-sense', 'move-one-question'])
         : [CASE_FOR[role] || CASE_FOR.other, SECOND_CASE[role] || SECOND_CASE.other, 'drill-maths', 'move-split-it', 'move-so-what', 'bh-motivation', 'move-one-question', 'move-number-sense'];
       case 'hr': return ['bh-intro', 'move-answer-first', 'defence-line', 'bh-motivation', 'bh-mixed', 'resume', 'move-put-a-number', 'bh-stories', 'move-hold-or-change'];
       case 'gd': return ['gd-kit', { id: 'gd-moves' }, 'move-next-line', 'move-answer-first', 'bh-conflict', { id: 'warmup', why: 'Its last step is a 30-second recommendation: the same skill as summarising a group discussion.' }, 'bh-teamwork', 'bh-mixed'];
       case 'resume': return ['resume', 'defence-line', 'move-put-a-number', 'bh-intro', 'bh-stories', 'bh-motivation', 'apt-mixed'];
-      case 'technical': return ['defence-project', 'apt-mixed', 'move-hold-or-change', 'bh-intro', 'resume', 'bh-motivation', 'apt-mock'];
+      case 'technical': return ['defence-project', 'apt-code', 'apt-mixed', 'move-hold-or-change', 'bh-intro', 'resume', 'bh-motivation', 'apt-mock'];
       case 'unknown': return ['apt-mixed', 'bh-intro', 'resume', 'bh-motivation', 'apt-mock-short', warmupDone ? 'drill-maths' : 'warmup'];
       default: return [];
     }

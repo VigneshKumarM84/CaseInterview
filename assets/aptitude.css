@@ -4,7 +4,7 @@
 .apt-grid .note{margin-top:0}
 .apt-progress{grid-column:1/-1}
 .apt-progress h3{font-size:14px;margin:24px 0 8px}
-.apt-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.apt-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .apt-chips{grid-template-columns:repeat(2,1fr)}
 .apt-test-options label{flex:1 1 180px}
 .apt-test-options select,.apt-setup select{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff}
@@ -115,3 +115,29 @@
 #aptExamNote{margin:8px 0 0}
 #aptExamLeft{font-variant-numeric:tabular-nums}
 @media(max-width:560px){.apt-an-row{grid-template-columns:1fr 1fr}.apt-an-row .selfcheck{grid-column:1/-1}.apt-facts{grid-template-columns:1fr}.apt-notice-actions{width:100%}.apt-notice-actions button{flex:1 1 40%}}
+
+/* Pseudocode: code blocks scroll sideways inside the block, never the page. Line numbers are CSS generated content, so they are not copied. */
+.apt-code,.apt-sample{display:block;max-width:100%;margin:6px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#f4f6ef;color:var(--ink);font:13.5px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow-x:auto;tab-size:4;-webkit-overflow-scrolling:touch}
+.apt-code code,.apt-sample code{font:inherit;background:none;padding:0;color:inherit}
+.apt-code{counter-reset:apt-line}
+.apt-ln::before{counter-increment:apt-line;content:counter(apt-line);display:inline-block;width:2.2em;margin-right:1em;text-align:right;color:var(--muted);user-select:none;-webkit-user-select:none}
+.apt-code:focus-visible{outline:3px solid #9ab84c;outline-offset:2px}
+.apt-notation{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:6px 0 14px;background:#fbfcf8}
+.apt-notation summary{font-weight:700;cursor:pointer}
+.apt-notation ul{margin:8px 0 2px;padding-left:20px;line-height:1.6;font-size:14px}
+.apt-notation .apt-sample{margin:10px 0}
+@media(max-width:800px){.apt-code,.apt-sample{font-size:12.5px;padding:10px}}
+
+/* Non-verbal reasoning: figure frames sit in a wrapping row, so they fit a phone and never force the page to scroll sideways. They draw with currentColor, so they follow the page's text colour. */
+.apt-figure{margin:6px 0 14px;max-width:100%;color:var(--ink)}
+.apt-frames{display:flex;flex-wrap:wrap;gap:12px 10px;align-items:flex-start}
+.apt-frame-item{display:flex;flex-direction:column;align-items:center;gap:4px;flex:0 0 auto}
+.apt-frame{width:84px;height:84px;display:block;color:inherit;background:var(--paper,transparent);border-radius:6px}
+.apt-frame-box{fill:none;stroke:var(--line);stroke-width:2}
+.apt-frame-missing .apt-frame-box{stroke:var(--muted)}
+.apt-frame-label{font:700 12px Manrope,sans-serif;color:var(--muted)}
+.apt-figure-cap{margin:14px 0 6px}
+.apt-answers .apt-frame{background:#fff}
+.apt-fig-opts{grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}
+.apt-fig-opts .apt-option{justify-content:center;min-height:48px}
+@media(max-width:480px){.apt-frame{width:68px;height:68px}.apt-frames{gap:10px 8px}}
