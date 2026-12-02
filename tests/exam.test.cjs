@@ -29,7 +29,7 @@ test('cleanNotice: sections are limited, ordered and unique; other fields fall b
   for (const sw of [0, 3, 5]) assert.equal(E.cleanNotice({ ...good(), switchLimit: sw }).switchLimit, sw); assert.equal(E.cleanNotice({ ...good(), switchLimit: 4 }).switchLimit, 0);
   assert.equal(E.cleanNotice({ ...good(), level: 'mixed-high' }).level, 'mixed-high'); assert.equal(E.cleanNotice({ ...good(), level: 'nope' }).level, 'mixed');
   assert.equal(E.cleanNotice({ ...good(), level: 'custom' }, ['custom', 'mixed']).level, 'custom', 'the caller supplies the accepted levels'); assert.equal(E.cleanNotice({ ...good(), level: 'hard' }, ['custom']).level, 'mixed');
-  assert.deepEqual(E.LIMITS, { name: 60, source: 200, counts: { quant: 40, logical: 40, verbal: 30 }, minutes: [1, 120], notices: 10, switchLimits: [0, 3, 5] });
+  assert.deepEqual(E.LIMITS, { name: 60, source: 200, counts: { quant: 40, logical: 40, verbal: 30, code: 30 }, minutes: [1, 120], notices: 10, switchLimits: [0, 3, 5] });
   const lone = E.cleanNotice({ ...good(), name: 'A\uD800B\nC' }).name; assert.equal(lone, 'AB C', 'a half surrogate pair and line breaks are removed');
 });
 

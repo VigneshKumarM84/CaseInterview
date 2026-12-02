@@ -17,7 +17,7 @@
      five-minute Moves under the same round names. `moves` puts every move under exactly one round. */
   const ROUNDS = [
     { id: 'resume', n: 1, title: 'Résumé shortlisting', text: 'Check every bullet, see missing job-description keywords, or build a clean one-page résumé.', moves: ['put-a-number'], open: () => ResumeTool.open() },
-    { id: 'aptitude', n: 2, title: 'Online aptitude test', text: 'Quant, logical and verbal practice with worked solutions, timed mock tests and spoken English.', moves: ['triage'], open: () => Aptitude.open() },
+    { id: 'aptitude', n: 2, title: 'Online aptitude test', text: 'Quant, logical, verbal and pseudocode practice with worked solutions, timed mock tests, situational judgement and spoken English.', moves: ['triage'], open: () => Aptitude.open() },
     { id: 'gd', n: 3, title: 'Group discussion', text: 'A timed discussion for three to six of you, with briefs, an observer’s tally and a printable kit.', moves: ['next-line'], open: () => GDTool.open() },
     { id: 'case', n: 4, title: 'Case or guesstimate interview', text: 'A 10-minute warm-up, 12 full cases, case maths and a mock interview with a friend.', moves: ['split-it', 'one-question', 'so-what', 'number-sense'], open: () => casesPage() },
     { id: 'hr', n: 5, title: 'HR interview', text: 'Timed answers to the common questions, a bank of stories, and a résumé or project defence.', moves: ['answer-first', 'hold-or-change'], open: () => Behavioural.open() }
@@ -35,6 +35,8 @@
     if (w && w.step < 4 && (w.step > 0 || Object.keys(w.revealed).length || Object.values(w.answers).some(a => a.trim()))) out.push({ id: 'warmup', label: 'Warm-up', title: 'More tickets, less money', detail: `Step ${w.step + 1} of 4`, go: () => WarmupTool.resume() });
     const a = Aptitude.state().run;
     if (a) out.push({ id: 'aptitude', label: 'Aptitude', title: a.mode === 'test' ? 'Timed mock test' : 'Practice set', detail: `Question ${a.index + 1} of ${a.questions.length}`, go: () => Aptitude.open() });
+    const sj = SJTTool.state().run;
+    if (sj) out.push({ id: 'sjt', label: 'Situational judgement', title: sj.mode === 'test' ? 'Timed test' : 'Practice set', detail: `Scenario ${sj.index + 1} of ${sj.items.length}`, go: () => SJTTool.resume() });
     const en = EnglishTool.state().run;
     if (en) out.push({ id: 'english', label: 'Spoken English', title: en.kind === 'full' ? 'Full practice' : EnglishCheck.typeOf(en.kind).title, detail: `Task ${en.index + 1} of ${en.items.length}`, go: () => EnglishTool.resume() });
     const d = CaseDrill.state().run;
@@ -115,7 +117,7 @@
   };
 
   /* ---------- Navigation: in round order, with the current page marked ---------- */
-  const NAV = { homeNav: ['home', 'gd', 'moves'], planNav: ['next-round'], resumeNav: ['resume', 'resume-build'], aptitudeNav: ['aptitude', 'english'], casesNav: ['cases', 'session', 'report', 'warmup', 'drill', 'peer'], behaviouralNav: ['behavioural', 'defence'], historyNav: ['history'] };
+  const NAV = { homeNav: ['home', 'gd', 'moves'], planNav: ['next-round'], resumeNav: ['resume', 'resume-build'], aptitudeNav: ['aptitude', 'english', 'sjt'], casesNav: ['cases', 'session', 'report', 'warmup', 'drill', 'peer'], behaviouralNav: ['behavioural', 'defence'], historyNav: ['history'] };
   function markNav() { for (const [id, views] of Object.entries(NAV)) { const b = document.getElementById(id); if (b) { if (views.includes(view)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); } } }
   $('#planNav').onclick = () => NextRoundTool.open();
   $('#casesNav').onclick = () => casesPage();

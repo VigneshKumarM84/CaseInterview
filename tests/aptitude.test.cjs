@@ -263,9 +263,12 @@ const SOLVE = {
 const close = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
 const numberIn = s => s === 'No change' || s === 'No profit, no loss' ? 0 : Number(s.replace(/[^0-9.]/g, ''));
 const NOISE = /NaN|undefined|Infinity|null|\[object|\d\.\d{3,}(?!\d* ×)|e[+-]\d/;
+/* The logical topics added later have their own solvers and checks in tests/aptitude-logical-more.test.cjs. */
+const QUANT_MORE = ['ages', 'clocks', 'mensuration', 'algebra', 'ds']; // five-option and brute-force topics with their own independent checks: tests/aptitude-quant-more.test.cjs
+const LOGICAL_MORE = ['critical', 'tfcs', 'cubes', 'machine', 'figures', 'detail', ...QUANT_MORE];
 function each(fn, seeds = 30) {
   for (const topic of A.TOPIC_IDS) {
-    if (A.topicOf(topic).section === 'verbal') continue;
+    if (['verbal', 'code'].includes(A.topicOf(topic).section) || LOGICAL_MORE.includes(topic)) continue; // pseudocode has its own file: tests/aptitude-code.test.cjs
     for (const level of A.LEVEL_IDS) for (const kind of new Set(A.KINDS[topic][level])) for (let s = 1; s <= seeds; s++) fn(A.generate(topic, level, A.rng(s * 7919 + kind.length * 31 + level.length), kind), topic, level, kind);
   }
 }
@@ -289,7 +292,7 @@ test('every generated kind and level matches an independent solver, with one cor
       assert(!others.includes(q.display));
     } else assert.equal(q.display, want, where);
   });
-  const all = new Set(Object.values(A.KINDS).flatMap(l => Object.values(l).flat()));
+  const all = new Set(Object.entries(A.KINDS).filter(([t]) => !LOGICAL_MORE.includes(t)).flatMap(([, l]) => Object.values(l).flat()).filter(k => !k.startsWith('cd-')));
   assert.deepEqual([...seen].sort(), [...all].sort(), 'every kind is exercised');
 });
 
@@ -314,13 +317,13 @@ test('sets and tests are balanced, reproducible, keep passages together and use 
   const t = A.buildTest({ sections: ['verbal', 'quant'], perSection: 10, level: 'mixed', seed: 11 });
   assert.equal(t.length, 20); assert(t.slice(0, 10).every(q => q.section === 'quant') && t.slice(10).every(q => q.section === 'verbal'), 'sections follow the usual order');
   assert(new Set(t.slice(0, 10).map(q => q.level)).size > 1, 'mixed difficulty mixes levels');
-  assert.equal(new Set(A.buildTest({ perSection: 30, seed: 1 }).filter(q => q.section === 'quant').map(q => q.topic)).size, 12, 'a 30-question quant section covers every topic');
+  assert.equal(new Set(A.buildTest({ perSection: 30, seed: 1 }).filter(q => q.section === 'quant').map(q => q.topic)).size, A.TOPICS.filter(t => t.section === 'quant').length, 'a 30-question quant section covers every topic');
   assert.throws(() => A.buildSet({ topics: [] }), /at least one/); assert.throws(() => A.buildTest({ sections: [] }), /at least one/);
 });
 
 test('Advanced and Expert bring their own question kinds, and the two mixed bands keep to their levels', () => {
   assert.deepEqual(A.LEVEL_IDS, ['easy', 'medium', 'hard', 'advanced', 'expert']);
-  for (const topic of A.TOPIC_IDS.filter(t => A.topicOf(t).section !== 'verbal')) {
+  for (const topic of A.TOPIC_IDS.filter(t => !['verbal', 'code'].includes(A.topicOf(t).section) && !LOGICAL_MORE.includes(t))) { // pseudocode kinds scale with the level themselves
     const core = new Set(['easy', 'medium', 'hard'].flatMap(l => A.KINDS[topic][l]));
     for (const l of ['advanced', 'expert']) assert(A.KINDS[topic][l].some(k => !core.has(k) || k === 'series-number'), `${topic}/${l} has a kind of its own`);
   }

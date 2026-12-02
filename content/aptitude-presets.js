@@ -25,13 +25,19 @@
       settings: { sections: ['quant', 'logical'], perSection: 10, testLevel: 'mixed-high', pace: 120, timing: 'total', negative: 0 }
     },
     {
+      id: 'it-services', title: 'IT services pattern',
+      shape: 'Quant, logical, verbal and pseudocode · 10 each · 1 minute per question · separate timer per section · no negative marking',
+      examples: 'Online tests that prep sites describe for Capgemini, Accenture (cognitive and technical parts) and Cognizant GenC Next',
+      settings: { sections: ['quant', 'logical', 'verbal', 'code'], perSection: 10, testLevel: 'mixed', pace: 60, timing: 'sectional', negative: 0 }
+    },
+    {
       id: 'negative', title: 'Competitive-exam style',
       shape: 'Quant, logical and verbal · 20 each · 1 minute per question · one timer · −0.25 per wrong answer',
       examples: 'Bank and government recruitment prelims, MBA entrance mock sections',
       settings: { sections: ['quant', 'logical', 'verbal'], perSection: 20, testLevel: 'mixed', pace: 60, timing: 'total', negative: 0.25 }
     }
   ];
-  const NOTE = 'Approximate. Real tests change by year and campus, and many include parts this practice does not cover, such as coding, pseudocode, essays or game-based tests. Spoken English has its own practice page. Follow your drive notice.';
+  const NOTE = 'Approximate. Real tests change by year and campus, and many include parts this practice does not cover, such as coding tasks, essays or game-based tests. Pseudocode is covered by the practice here in one plain notation; the notation in a real test may differ. Spoken English has its own practice page. Follow your drive notice.';
   const api = { PRESETS, NOTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.APTITUDE_PRESETS = api;
 })(this);

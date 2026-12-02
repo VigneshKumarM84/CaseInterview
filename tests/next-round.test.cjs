@@ -44,7 +44,7 @@ test('every plan item points at something that exists in the app', () => {
       assert(it.title && it.why && it.tool && Number.isFinite(it.minutes), id);
       if (it.open.tool === 'case') { const c = cases.find(c => c.id === it.open.caseId); assert(c, id); assert(it.title.endsWith(c.title), `${id} title matches the case`); assert.equal(it.minutes, c.minutes, `${id} minutes match the case`); }
     }
-    const views = { aptitude: 'aptitude', drill: 'drill', warmup: 'warmup', case: 'session', peer: 'peer', behavioural: 'behavioural', stories: 'behavioural', resume: 'resume', defence: 'defence', gd: 'gd', moves: 'moves' };
+    const views = { aptitude: 'aptitude', drill: 'drill', warmup: 'warmup', case: 'session', peer: 'peer', behavioural: 'behavioural', stories: 'behavioural', resume: 'resume', defence: 'defence', gd: 'gd', moves: 'moves', sjt: 'sjt' };
     for (const [id, it] of Object.entries(N.ITEMS)) {
       if (it.open.tool === 'read') continue;
       f.run('session = null; home()'); f.run(`NextRoundTool.go(${JSON.stringify(id)})`);

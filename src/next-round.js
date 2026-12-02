@@ -99,6 +99,7 @@
     const o = N.ITEMS[id] && N.ITEMS[id].open; if (!o) return;
     setHash(false);
     if (o.tool === 'aptitude') return o.test ? Aptitude.quickTest(o.test) : Aptitude.quickPractice(o.practice);
+    if (o.tool === 'sjt') return SJTTool.practice();
     if (o.tool === 'drill') return CaseDrill.quick({ skills: o.skills, count: 10 });
     if (o.tool === 'warmup') return WarmupTool.open();
     if (o.tool === 'case') return start(o.caseId, false); // the plan names the case, so it is never a blind attempt

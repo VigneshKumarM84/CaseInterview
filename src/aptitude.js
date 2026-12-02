@@ -10,8 +10,8 @@
   const PACES = [[36, '36 seconds per question (fast)'], [60, '1 minute per question'], [90, '90 seconds per question'], [120, '2 minutes per question (Advanced and Expert)']];
   const MIX_TITLES = { mixed: 'Mixed difficulty', 'mixed-high': 'Mixed: Hard to Expert' };
   const NEGATIVES = [[0, 'No negative marking'], [0.25, '−0.25 per wrong answer'], [1 / 3, '−1/3 per wrong answer'], [0.5, '−0.5 per wrong answer']];
-  const LETTERS = ['A', 'B', 'C', 'D'];
-  const LEVEL_OPTIONS = [...A.LEVELS.map(l => [l.id, l.title]), ['mixed', 'Mixed (like real tests)'], ['mixed-high', 'Mixed: Hard to Expert']], NOTICE_LEVELS = LEVEL_OPTIONS.map(x => x[0]), SHORT = { quant: 'Quant', logical: 'Logical', verbal: 'Verbal' };
+  const LETTERS = ['A', 'B', 'C', 'D', 'E'], CLASSIC = ['quant', 'logical', 'verbal']; // questions have 3 to 5 options; new plans and links default to the three classic sections
+  const LEVEL_OPTIONS = [...A.LEVELS.map(l => [l.id, l.title]), ['mixed', 'Mixed (like real tests)'], ['mixed-high', 'Mixed: Hard to Expert']], NOTICE_LEVELS = LEVEL_OPTIONS.map(x => x[0]), SHORT = { quant: 'Quant', logical: 'Logical', verbal: 'Verbal', code: 'Pseudocode' };
   const PRESET_DATA = (typeof window !== 'undefined' && window.APTITUDE_PRESETS) || { PRESETS: [], NOTE: '' };
   const PRESETS = Array.isArray(PRESET_DATA.PRESETS) ? PRESET_DATA.PRESETS : [], PRESET_NOTE = PRESET_DATA.NOTE || '';
   const topicOf = A.topicOf, sectionOf = id => A.SECTIONS.find(s => s.id === id);
@@ -29,32 +29,44 @@
     const sections = Array.isArray(p.sections) ? A.SECTIONS.map(s => s.id).filter(s => p.sections.includes(s)) : [];
     return {
       section: sectionOf(p.section) ? p.section : 'quant', topics, level: A.LEVEL_IDS.includes(p.level) ? p.level : 'medium', count: COUNTS.includes(p.count) ? p.count : 10,
-      target: TARGETS.some(t => t[0] === p.target) ? p.target : 0, sections: sections.length ? sections : A.SECTIONS.map(s => s.id), perSection: PER_SECTION.includes(p.perSection) ? p.perSection : 10,
+      target: TARGETS.some(t => t[0] === p.target) ? p.target : 0, sections: sections.length ? sections : CLASSIC, perSection: PER_SECTION.includes(p.perSection) ? p.perSection : 10,
       testLevel: A.LEVEL_IDS.includes(p.testLevel) || A.MIXES[p.testLevel] ? p.testLevel : 'mixed', pace: PACES.some(x => x[0] === p.pace) ? p.pace : 60,
       timing: p.timing === 'sectional' ? 'sectional' : 'total', negative: NEGATIVES.some(x => x[0] === p.negative) ? p.negative : 0,
       strict: p.strict === true, nav: p.nav === 'forward' ? 'forward' : 'free'
     };
   }
   function validQuestion(q) {
-    if (!isObj(q) || !str(q.prompt) || !topicOf(q.topic) || q.section !== topicOf(q.topic).section || !Array.isArray(q.options) || q.options.length !== 4 || !q.options.every(str) || new Set(q.options).size !== 4) return false;
-    if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer > 3 || !Array.isArray(q.solution) || !q.solution.every(str) || (q.shortcut != null && !str(q.shortcut))) return false;
+    if (!isObj(q) || !str(q.prompt) || !topicOf(q.topic) || q.section !== topicOf(q.topic).section || !Array.isArray(q.options) || q.options.length < 3 || q.options.length > 5 || !q.options.every(str) || new Set(q.options).size !== q.options.length) return false;
+    if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length || !Array.isArray(q.solution) || !q.solution.every(str) || (q.shortcut != null && !str(q.shortcut))) return false;
     if (q.chart != null && !(isObj(q.chart) && str(q.chart.title) && Array.isArray(q.chart.years) && q.chart.years.length === 2 && Array.isArray(q.chart.series) && q.chart.series.length && q.chart.series.every(s => isObj(s) && str(s.label) && Array.isArray(s.values) && s.values.length === 2 && s.values.every(fin)))) return false;
-    if (q.table != null && !(isObj(q.table) && str(q.table.title) && Array.isArray(q.table.columns) && q.table.columns.every(str) && Array.isArray(q.table.rows) && q.table.rows.every(r => Array.isArray(r) && r.length === q.table.columns.length && r.every(fin)))) return false;
+    if (q.table != null && !(isObj(q.table) && str(q.table.title) && Array.isArray(q.table.columns) && q.table.columns.every(str) && Array.isArray(q.table.rows) && q.table.rows.every(r => Array.isArray(r) && r.length === q.table.columns.length && r.every(cell => fin(cell) || (str(cell) && cell.length > 0 && cell.length <= 80))))) return false;
+    if (q.code != null && !(str(q.code) && q.code.length <= 4000 && q.code.split('\n').length <= 40)) return false;
     if (q.passage != null && !(isObj(q.passage) && str(q.passage.title) && str(q.passage.text))) return false;
+    if (q.figure != null && !(validFigure(q.figure, q.options.length) && q.options.every((o, i) => o === LETTERS[i]))) return false;
     return true;
+  }
+  /* A figure is a series (the shown frames and the answer figures) or an odd-one-out set (five frames, no answer figures). Every key is checked, so a malformed stored run is rejected. */
+  const FIG_SHAPES = ['circle', 'square', 'triangle', 'arrow', 'star', 'dot'], FIG_FILLS = ['none', 'solid', 'half'];
+  const keysAre = (o, keys) => Object.keys(o).length === keys.length && keys.every(k => Object.prototype.hasOwnProperty.call(o, k));
+  const validCell = c => isObj(c) && keysAre(c, ['shape', 'pos', 'rot', 'fill']) && FIG_SHAPES.includes(c.shape) && Number.isInteger(c.pos) && c.pos >= 0 && c.pos <= 8 && Number.isInteger(c.rot) && c.rot >= 0 && c.rot < 360 && c.rot % 45 === 0 && FIG_FILLS.includes(c.fill);
+  const validFrame = f => isObj(f) && keysAre(f, ['cells', 'alt']) && str(f.alt) && f.alt.length > 0 && f.alt.length <= 500 && Array.isArray(f.cells) && f.cells.length <= 9 && f.cells.every(validCell) && new Set(f.cells.map(c => c.pos)).size === f.cells.length;
+  function validFigure(f, nOptions) {
+    if (!isObj(f) || !keysAre(f, ['kind', 'frames', 'answers']) || !['series', 'odd'].includes(f.kind) || !Array.isArray(f.frames) || !f.frames.every(validFrame)) return false;
+    if (f.kind === 'series') return f.frames.length >= 2 && f.frames.length <= 6 && Array.isArray(f.answers) && f.answers.length === nOptions && f.answers.every(validFrame);
+    return f.frames.length === 5 && nOptions === 5 && f.answers === null;
   }
   const arr = (x, n, ok) => Array.isArray(x) && x.length === n && x.every(ok);
   function validRun(r) {
     if (!isObj(r) || !str(r.id) || !Array.isArray(r.questions) || !r.questions.length || r.questions.length > 120 || !r.questions.every(validQuestion)) return false;
     const n = r.questions.length;
     if (!Number.isInteger(r.index) || r.index < 0 || r.index >= n) return false;
-    if (r.mode === 'practice') return arr(r.results, n, x => x === null || (isObj(x) && (x.choice === null || (Number.isInteger(x.choice) && x.choice >= 0 && x.choice < 4)) && typeof x.ok === 'boolean' && fin(x.seconds) && x.seconds >= 0)) && TARGETS.some(t => t[0] === r.target) && fin(r.qStarted);
+    if (r.mode === 'practice') return arr(r.results, n, (x, i) => x === null || (isObj(x) && (x.choice === null || (Number.isInteger(x.choice) && x.choice >= 0 && x.choice < r.questions[i].options.length)) && typeof x.ok === 'boolean' && fin(x.seconds) && x.seconds >= 0)) && TARGETS.some(t => t[0] === r.target) && fin(r.qStarted);
     if (r.mode !== 'test') return false;
     if (!PACES.some(x => x[0] === r.pace) || !['total', 'sectional'].includes(r.timing) || !NEGATIVES.some(x => x[0] === r.negative) || !fin(r.elapsed) || r.elapsed < 0) return false;
     if (!Array.isArray(r.sections) || !r.sections.length || !r.sections.every(s => sectionOf(s)) || r.questions.some(q => !r.sections.includes(q.section))) return false;
     if (!Number.isInteger(r.sectionIndex) || r.sectionIndex < 0 || r.sectionIndex >= r.sections.length || !arr(r.sectionElapsed, r.sections.length, x => fin(x) && x >= 0)) return false;
     if (r.timing === 'sectional' && r.questions[r.index].section !== r.sections[r.sectionIndex]) return false;
-    if (!arr(r.answers, n, x => x === null || (Number.isInteger(x) && x >= 0 && x < 4)) || !arr(r.marked, n, x => typeof x === 'boolean') || !arr(r.visited, n, x => typeof x === 'boolean') || !arr(r.seconds, n, x => fin(x) && x >= 0)) return false;
+    if (!arr(r.answers, n, (x, i) => x === null || (Number.isInteger(x) && x >= 0 && x < r.questions[i].options.length)) || !arr(r.marked, n, x => typeof x === 'boolean') || !arr(r.visited, n, x => typeof x === 'boolean') || !arr(r.seconds, n, x => fin(x) && x >= 0)) return false;
     return validExam(r);
   }
   /* The fields added for exam conditions, notices and shared papers. All are optional: a run without them behaves as before. */
@@ -110,16 +122,36 @@
       <table class="sr-only"><caption>${esc(chart.title)}</caption><tr><th scope="col">Company</th>${chart.years.map(y => `<th scope="col">${esc(y)}</th>`).join('')}</tr>${chart.series.map(s => `<tr><th scope="row">${esc(s.label)}</th>${s.values.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></figure>`;
   }
   function tableMarkup(t) {
-    return `<div class="apt-table-wrap"><table class="apt-data"><caption>${esc(t.title)}</caption><thead><tr>${t.columns.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r => `<tr>${r.map((v, i) => i ? `<td>${esc(A.fmt(v))}</td>` : `<th scope="row">${esc(v)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    return `<div class="apt-table-wrap"><table class="apt-data"><caption>${esc(t.title)}</caption><thead><tr>${t.columns.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r => `<tr>${r.map((v, i) => i ? `<td>${esc(typeof v === 'number' ? A.fmt(v) : v)}</td>` : `<th scope="row">${esc(v)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
   function passageMarkup(p, open = true) {
     return `<details class="apt-passage" ${open ? 'open' : ''}><summary>${open ? 'Passage' : 'Show the passage'}: ${esc(p.title)}</summary>${p.text.split(/\n\s*\n/).map(x => `<p>${esc(x)}</p>`).join('')}</details>`;
   }
-  const stem = q => `${q.passage ? passageMarkup(q.passage) : ''}${q.table ? tableMarkup(q.table) : ''}${q.chart ? chartMarkup(q.chart) : ''}<p class="apt-prompt" id="aptPrompt">${esc(q.prompt)}</p>`;
+  /* The code is drawn line by line; the line numbers come from CSS (::before), so copying the code copies only the code. */
+  const codeMarkup = code => `<pre class="apt-code" tabindex="0" role="group" aria-label="Pseudocode, ${code.split('\n').length} lines"><code>${code.split('\n').map(l => `<span class="apt-ln">${esc(l)}</span>`).join('\n')}</code></pre>`;
+  const notationMarkup = open => { const N = A.NOTATION; return `<details class="apt-notation" ${open ? 'open' : ''}><summary>How to read this pseudocode</summary><pre class="apt-sample"><code>${esc(N.code.join('\n'))}</code></pre><ul>${N.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>`; };
+  const codeText = code => code ? code.split('\n').map((l, k) => `${String(k + 1).padStart(3)} | ${l}`).join('\n') + '\n' : '';
+  /* Figures: every frame is inline SVG drawn with currentColor and the page's own variables, so it follows the theme. Each frame has an aria-label and a title from its description, and a visually hidden list repeats all of them. */
+  const FIG_SHAPE_SVG = {
+    arrow: '<polygon points="0,-12 9,-2 3.5,-2 3.5,11 -3.5,11 -3.5,-2 -9,-2"/>', triangle: '<polygon points="0,-11 10.5,8 -10.5,8"/>', square: '<rect x="-9" y="-9" width="18" height="18"/>',
+    circle: '<circle r="10"/>', star: '<polygon points="0,-11 3,-3.6 11,-3.4 4.8,1.6 7,9.5 0,5 -7,9.5 -4.8,1.6 -11,-3.4 -3,-3.6"/>', dot: '<circle r="4.5"/>'
+  };
+  const figCell = c => `<g transform="translate(${15 + (c.pos % 3) * 30} ${15 + Math.floor(c.pos / 3) * 30}) rotate(${c.rot})" fill="${c.fill === 'none' && c.shape !== 'dot' ? 'none' : 'currentColor'}"${c.fill === 'half' && c.shape !== 'dot' ? ' fill-opacity="0.35"' : ''} stroke="currentColor" stroke-width="2" stroke-linejoin="round">${FIG_SHAPE_SVG[c.shape]}</g>`;
+  const figFrame = f => `<svg class="apt-frame" viewBox="0 0 90 90" role="img" aria-label="${esc(f.alt)}"><title>${esc(f.alt)}</title><rect class="apt-frame-box" x="1" y="1" width="88" height="88" rx="6"/>${f.cells.map(figCell).join('')}</svg>`;
+  const figItem = (f, label) => `<div class="apt-frame-item">${figFrame(f)}<span class="apt-frame-label" aria-hidden="true">${esc(label)}</span></div>`;
+  function figureMarkup(fig) {
+    const missing = `<div class="apt-frame-item"><svg class="apt-frame apt-frame-missing" viewBox="0 0 90 90" aria-hidden="true"><rect class="apt-frame-box" x="1" y="1" width="88" height="88" rx="6" stroke-dasharray="5 4"/><text x="45" y="60" text-anchor="middle" font-size="40" font-weight="700" fill="currentColor">?</text></svg><span class="apt-frame-label" aria-hidden="true">Next</span></div>`;
+    const odd = fig.kind === 'odd', texts = odd ? fig.frames.map((f, i) => `Figure ${LETTERS[i]}: ${f.alt}`) : [...fig.frames.map((f, i) => `Figure ${i + 1}: ${f.alt}`), `Figure ${fig.frames.length + 1} is missing: choose it from the answer figures.`, ...fig.answers.map((f, i) => `Answer ${LETTERS[i]}: ${f.alt}`)];
+    return `<div class="apt-figure" role="group" aria-label="${odd ? 'Five figures, A to E' : 'Figure series and answer figures'}">${odd ? `<div class="apt-frames">${fig.frames.map((f, i) => figItem(f, LETTERS[i])).join('')}</div>`
+      : `<div class="apt-frames">${fig.frames.map((f, i) => figItem(f, String(i + 1))).join('')}${missing}</div><p class="note apt-figure-cap">Answer figures</p><div class="apt-frames apt-answers">${fig.answers.map((f, i) => figItem(f, LETTERS[i])).join('')}</div>`}<ul class="sr-only">${texts.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
+  }
+  const tableText = t => t ? `   ${t.title}\n   ${t.columns.join(' | ')}\n${t.rows.map(r => '   ' + r.map(v => typeof v === 'number' ? A.fmt(v) : v).join(' | ')).join('\n')}\n` : '';
+  const figureText = fig => fig ? (fig.kind === 'odd' ? fig.frames.map((f, i) => `   Figure ${LETTERS[i]}: ${f.alt}`) : [...fig.frames.map((f, i) => `   Figure ${i + 1}: ${f.alt}`), `   Figure ${fig.frames.length + 1}: ?`, ...fig.answers.map((f, i) => `   Answer ${LETTERS[i]}: ${f.alt}`)]).join('\n') + '\n' : '';
+  const stem = q => `${q.passage ? passageMarkup(q.passage) : ''}${q.table ? tableMarkup(q.table) : ''}${q.chart ? chartMarkup(q.chart) : ''}${q.code ? codeMarkup(q.code) : ''}${q.figure ? figureMarkup(q.figure) : ''}<p class="apt-prompt" id="aptPrompt">${esc(q.prompt)}</p>`;
   function optionsMarkup(q, chosen, reveal) {
-    return `<div class="apt-options" role="group" aria-label="Answer options">${q.options.map((o, i) => {
+    return `<div class="apt-options${q.figure ? ' apt-fig-opts' : ''}" role="group" aria-label="Answer options">${q.options.map((o, i) => {
       const cls = reveal ? (i === q.answer ? ' right' : i === chosen ? ' wrong' : '') : (i === chosen ? ' chosen' : '');
-      return `<button type="button" class="apt-option${cls}" data-opt="${i}" aria-pressed="${i === chosen}" ${reveal ? 'disabled' : ''}><span class="apt-letter" aria-hidden="true">${LETTERS[i]}</span><span>${esc(o)}</span>${reveal && i === q.answer ? '<span class="sr-only"> (correct answer)</span>' : ''}</button>`;
+      return `<button type="button" class="apt-option${cls}" data-opt="${i}" aria-pressed="${i === chosen}" ${reveal ? 'disabled' : ''}><span class="apt-letter" aria-hidden="true">${LETTERS[i]}</span><span${q.figure ? ' class="sr-only"' : ''}>${esc(o)}</span>${reveal && i === q.answer ? '<span class="sr-only"> (correct answer)</span>' : ''}</button>`;
     }).join('')}</div>`;
   }
   const solutionMarkup = q => `<ol class="drill-steps">${q.solution.map(s => `<li>${esc(s)}</li>`).join('')}</ol>${q.shortcut ? `<p class="note"><b>Shortcut:</b> ${esc(q.shortcut)}</p>` : ''}`;
@@ -134,11 +166,11 @@
       ? (run.strict ? `Exam in progress · <span id="aptExamLeft">${clock(Math.ceil(remainingMs() / 1000))} left</span> · the clock is running`
         : `${run.sections.map(s => sectionOf(s).title).join(', ')} · ${run.answers.filter(a => a != null).length} of ${run.questions.length} answered · ${clock(Math.ceil(remainingMs() / 1000))} left (the clock is paused)`)
       : `${levelTitle(run.level)} · question ${run.index + 1} of ${run.questions.length} · ${run.results.filter(x => x && x.ok).length} correct so far`}</p></div><div class="actions"><button class="primary" id="aptResume">Resume →</button><button id="aptDiscard">Discard</button></div></section>` : '';
-    $('#app').innerHTML = `<section class="drill-head"><div class="eyebrow">PLACEMENT APTITUDE</div><h1 class="drill-title">Clear the online <em>aptitude round.</em></h1><p class="lead">Quantitative, logical and verbal questions like the online tests campus placements use before any interview. Practise by topic with worked solutions, or take a timed mock with a question palette and negative marking. Free, no AI, no account; progress stays in this browser.</p></section>${resume}
+    $('#app').innerHTML = `<section class="drill-head"><div class="eyebrow">PLACEMENT APTITUDE</div><h1 class="drill-title">Clear the online <em>aptitude round.</em></h1><p class="lead">Quantitative, logical, verbal and pseudocode questions like the online tests campus placements use before any interview. Practise by topic with worked solutions, or take a timed mock with a question palette and negative marking. Free, no AI, no account; progress stays in this browser.</p></section>${resume}
       <div class="apt-grid">
       <section class="panel drill-setup apt-setup"><h2>Topic practice</h2><p class="note">Instant feedback, a worked solution and a shortcut after every question.</p>
         <fieldset><legend>Section</legend><div class="apt-tabs" role="radiogroup">${A.SECTIONS.map(s => `<label class="drill-level"><input type="radio" name="aptSection" value="${s.id}" ${prefs.section === s.id ? 'checked' : ''}><span><b>${esc(s.title)}</b><small>${esc(s.short)}</small></span></label>`).join('')}</div></fieldset>
-        <fieldset><legend>Topics</legend><div class="drill-chips apt-chips" id="aptTopics"></div><div class="drill-inline"><button type="button" id="aptAll">Select all</button><button type="button" id="aptNone">Clear</button></div></fieldset>
+        <fieldset><legend>Topics</legend><div class="drill-chips apt-chips" id="aptTopics"></div><div id="aptNotationHome"></div><div class="drill-inline"><button type="button" id="aptAll">Select all</button><button type="button" id="aptNone">Clear</button></div></fieldset>
         <fieldset><legend>Difficulty</legend><div class="drill-levels apt-levels">${A.LEVELS.map(l => `<label class="drill-level"><input type="radio" name="aptLevel" value="${l.id}" ${prefs.level === l.id ? 'checked' : ''}><span><b>${l.title}</b><small>${l.note}</small></span></label>`).join('')}</div></fieldset>
         <div class="drill-options"><label for="aptCount">Questions<select id="aptCount">${COUNTS.map(n => `<option value="${n}" ${prefs.count === n ? 'selected' : ''}>${n} questions</option>`).join('')}</select></label>
         <label for="aptTarget">Target per question<select id="aptTarget">${TARGETS.map(([n, t]) => `<option value="${n}" ${prefs.target === n ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
@@ -165,12 +197,13 @@
         <label for="aptPaperCode">Have a paper code or link? Paste it here<input id="aptPaperCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="CR1.…"></label>
         <div class="actions"><button id="aptPaperOpen">Open the paper</button><button id="aptCollect">Collect results from a shared paper</button></div></section>
       <section class="panel en-callout"><div><div class="eyebrow">ALSO IN SOME ONLINE TESTS</div><h2>Spoken English</h2><p class="note">Read aloud, repeat sentences, quick answers and a one-minute talk, checked against what your browser hears.</p></div><button id="aptEnglish">Practise spoken English →</button></section>
+      <section class="panel en-callout"><div><div class="eyebrow">ALSO IN SOME ONLINE TESTS</div><h2>Situational judgement</h2><p class="note">A workplace problem and four responses: judge how effective each one is, then see the reason behind every rating.</p></div><button id="aptSJT">Practise situational judgement →</button></section>
       <section class="panel drill-stats apt-progress"><h2>Your progress</h2>${practised.length ? `<p class="note">Accuracy and median time per question, from your last 30 answered questions in each topic (practice and tests).</p>
         <table class="drill-table"><thead><tr><th scope="col">Topic</th><th scope="col">Accuracy</th><th scope="col">Median time</th></tr></thead><tbody>${practised.map(s => `<tr><th scope="row">${esc(s.title)}<small>${esc(sectionOf(s.section).title)} · ${s.attempts} answered</small></th><td><div class="drill-meter" aria-hidden="true"><span style="width:${Math.round(s.accuracy * 100)}%"></span></div>${percent(s.accuracy)}</td><td>${seconds(s.medianSeconds)}</td></tr>`).join('')}</tbody></table>
         ${weakMarkup(weak)}
         <h3>Recent attempts</h3><ul class="drill-recent">${history.slice(-6).reverse().map(h => `<li><span>${esc(new Date(h.at).toLocaleDateString())} · ${h.mode === 'test' ? 'Timed test' : 'Practice'}${h.mode === 'test' && str(h.name) && h.name ? ' · ' + esc(h.name) : ''}${h.strict === true ? ' · exam conditions' : ''}</span><b>${h.mode === 'test' ? `${marks(h.score)}/${h.total}` : `${h.correct}/${h.results.length}`}</b></li>`).join('')}</ul>
         <button id="aptClear" class="drill-link">Delete aptitude history</button>` : '<p class="note">Answer a few questions to see accuracy and speed for each topic, and which topic to practise next. Nothing leaves this browser.</p>'}
-        <h3>About the questions</h3><p class="note">Quantitative and logical questions are generated in your browser, so there is always a fresh set; puzzle answers are checked by a solver. Verbal questions come from an original written bank. Wrong options are built from common mistakes, so read every option before you pick.</p></section></div>`;
+        <h3>About the questions</h3><p class="note">Quantitative, logical and pseudocode questions are generated in your browser, so there is always a fresh set; puzzle answers are checked by a solver, and pseudocode answers come from running the program. Verbal questions come from an original written bank. Wrong options are built from common mistakes, so read every option before you pick.</p></section></div>`;
     renderTopicChips();
     const checkedTopics = () => [...document.querySelectorAll('[name=aptTopic]:checked')].map(x => x.value);
     const testSections = () => [...document.querySelectorAll('[name=aptTestSection]:checked')].map(x => x.value);
@@ -207,9 +240,11 @@
     if ($('#aptDiscard')) $('#aptDiscard').onclick = () => { if (!confirm('Discard this unfinished attempt? Its answers will not count towards your progress.')) return; run = null; persist(); renderHome(); };
     bindWeak(); bindNotices();
     $('#aptEnglish').onclick = () => EnglishTool.open();
+    $('#aptSJT').onclick = () => SJTTool.open();
     if ($('#aptClear')) $('#aptClear').onclick = () => { if (!confirm('Delete all aptitude practice and test history from this browser? This cannot be undone.')) return; history = []; save(HISTORY_KEY, history); renderHome(); };
   }
   function renderTopicChips() {
+    if ($('#aptNotationHome')) $('#aptNotationHome').innerHTML = prefs.section === 'code' ? notationMarkup(true) : '';
     $('#aptTopics').innerHTML = topicsIn(prefs.section).map(id => `<label class="drill-chip"><input type="checkbox" name="aptTopic" value="${id}" ${prefs.topics[prefs.section].includes(id) ? 'checked' : ''}><span><b>${esc(topicOf(id).title)}</b></span></label>`).join('');
   }
   const weakMarkup = weak => weak ? `<div class="drill-suggest"><p><b>Practise next: ${esc(weak.title)}</b><br><span class="note">${percent(weak.accuracy)} accuracy over your last ${weak.attempts} answers. ${esc(topicOf(weak.topic).tip)}</span></p><button id="aptWeak" data-topic="${weak.topic}">10 ${esc(weak.title.toLowerCase())} questions →</button></div>` : '';
@@ -253,7 +288,7 @@
   const needsBrief = c => c.strict || c.kind === 'notice' || c.kind === 'paper';
   function beginFrom(c) { const t = testFrom(c); if (needsBrief(t)) renderBrief(t); else if (replaceRun()) startRun(t); }
   /* Entry points for the next-round planner. They start straight away and leave saved preferences unchanged. */
-  const ALL_SECTIONS = A.SECTIONS.map(s => s.id);
+  const ALL_SECTIONS = CLASSIC;
   /** A short practice set across the given sections, or on the weakest topic when there is enough history. */
   function quickPractice({ sections = ALL_SECTIONS, count = 10, weakest = false } = {}) {
     const weak = weakest ? A.weakest(A.summarise(history)) : null;
@@ -262,7 +297,7 @@
   }
   /** A timed mock with the given sections and questions per section, at the student's saved pace and marking. */
   function quickTest({ sections = ALL_SECTIONS, perSection = 10 } = {}) {
-    setHash(true); beginTest({ sections: ALL_SECTIONS.filter(s => sections.includes(s)), perSection: PER_SECTION.includes(perSection) ? perSection : 10 });
+    setHash(true); beginTest({ sections: A.SECTIONS.map(s => s.id).filter(s => sections.includes(s)), perSection: PER_SECTION.includes(perSection) ? perSection : 10 });
   }
 
   /* ---------- Topic practice ---------- */
@@ -273,7 +308,7 @@
     if (!r) window.scrollTo(0, 0);
     $('#app').innerHTML = `<div class="row"><div><div class="eyebrow">TOPIC PRACTICE · ${esc(levelTitle(run.level).toUpperCase())}</div><h2 class="section-title">Question ${run.index + 1} of ${run.questions.length}</h2></div><div class="flow-head-side"><span class="badge" id="aptTimer" aria-live="off">${r ? seconds(r.seconds) : '0s'}</span><button class="wu-link" id="aptExit">Exit · progress is saved</button></div></div>
       <div class="drill-bar" aria-hidden="true"><span style="width:${Math.round(done / run.questions.length * 100)}%"></span></div>
-      <section class="panel apt-card"><div class="eyebrow">${esc(sectionOf(q.section).title)} · ${esc(topicOf(q.topic).title)}</div>${stem(q)}
+      <section class="panel apt-card"><div class="eyebrow">${esc(sectionOf(q.section).title)} · ${esc(topicOf(q.topic).title)}</div>${q.section === 'code' ? notationMarkup(run.index === 0) : ''}${stem(q)}
       ${optionsMarkup(q, r ? r.choice : null, !!r)}
       ${r ? `<div class="drill-feedback ${r.ok ? 'ok' : 'miss'}" id="aptFeedback" role="status"><h3>${r.ok ? '✓ Correct' : r.choice == null ? 'Worked solution' : '✗ Not quite'}</h3>
         <p>${r.choice == null ? '' : `You chose <b>${LETTERS[r.choice]}. ${esc(q.options[r.choice])}</b>. `}The answer is <b>${LETTERS[q.answer]}. ${esc(q.display)}</b>.${r.choice == null ? '' : ` Time: ${seconds(r.seconds)}${run.target && r.seconds > run.target ? ` · over your ${run.target}s target` : ''}.`}</p>
@@ -336,7 +371,7 @@
         <span class="badge apt-clock" id="aptClock" role="timer" aria-live="off">${clock(Math.ceil(remainingMs() / 1000))} left</span></div>
       ${ex && run.left > 0 ? `<p class="apt-left-note" id="aptLeftNote" role="status">${leftNote()}</p>` : ''}
       <div class="apt-test">
-      <section class="panel apt-card">${stem(q)}${optionsMarkup(q, run.answers[i], false)}
+      <section class="panel apt-card">${q.section === 'code' ? notationMarkup(false) : ''}${stem(q)}${optionsMarkup(q, run.answers[i], false)}
         <div class="apt-test-actions">${fwd ? '' : `<button id="aptPrev" ${pos === 0 ? 'disabled' : ''}>← Previous</button><button id="aptMark" aria-pressed="${run.marked[i]}">${run.marked[i] ? '★ Marked for review' : '☆ Mark for review'}</button>`}<button id="aptClearAns" ${run.answers[i] == null ? 'disabled' : ''}>Clear response</button><button class="primary" id="aptNextQ" ${atEnd ? 'disabled' : ''}>${fwd ? 'Save & next → (no going back)' : 'Save & next →'}</button></div></section>
       <aside class="panel apt-palette" aria-label="Question palette"><h3>Question palette</h3>
         <ul class="apt-legend"><li><span class="apt-dot answered"></span>Answered ${c.answered}</li><li><span class="apt-dot skipped"></span>Not answered ${c.skipped}</li><li><span class="apt-dot fresh"></span>Not visited ${c.fresh}</li><li><span class="apt-dot marked"></span>Marked ${c.marked}</li></ul>
@@ -493,7 +528,7 @@
       ? `${res.name ? esc0(res.name) + ' · ' : ''}Timed test · ${levelTitle(res.level)} · ${res.timing === 'sectional' ? 'sectional timer' : 'one timer'} · negative marking ${negLabel(res.negative)}${res.auto ? (res.ended === 'switches' ? ' · auto-submitted after leaving the test too often' : ' · auto-submitted when time ran out') : ''}\nScore: ${marks(e.score)} / ${e.total} (${tl.right} correct, ${tl.wrong} wrong, ${tl.skipped} skipped, ${tl.unreached} not reached)\nTime used: ${clock(Math.round(res.elapsed / 1000))}${examLines(res).length ? '\n' + examLines(res).join('\n') : ''}`
       : `Topic practice · ${levelTitle(res.level)}\nScore: ${e.correct} / ${e.total}`;
     return `CASE ROOM — PLACEMENT APTITUDE\n${new Date(e.at).toLocaleString()}\n${head}\n\n` + res.items.map(({ q, choice, seconds: t, visited }, i) =>
-      `${i + 1}. [${sectionOf(q.section).title} · ${topicOf(q.topic).title}]${q.passage ? ` (passage: ${q.passage.title})` : ''}\n${q.prompt}\n${q.options.map((o, j) => `   ${LETTERS[j]}. ${o}`).join('\n')}\n   ${choice == null ? unansweredLabel(res.mode === 'test' ? A.outcome({ q, choice, seconds: t, visited }, 'test') : 'wrong') : `You chose ${LETTERS[choice]} — ${choice === q.answer ? 'correct' : 'incorrect'}`} · time ${seconds(t)}\n   Answer: ${LETTERS[q.answer]}. ${q.display}\n   Solution: ${q.solution.join(' → ')}`).join('\n\n') + '\n';
+      `${i + 1}. [${sectionOf(q.section).title} · ${topicOf(q.topic).title}]${q.passage ? ` (passage: ${q.passage.title})` : ''}\n${codeText(q.code)}${tableText(q.table)}${figureText(q.figure)}${q.prompt}\n${q.options.map((o, j) => `   ${LETTERS[j]}. ${o}`).join('\n')}\n   ${choice == null ? unansweredLabel(res.mode === 'test' ? A.outcome({ q, choice, seconds: t, visited }, 'test') : 'wrong') : `You chose ${LETTERS[choice]} — ${choice === q.answer ? 'correct' : 'incorrect'}`} · time ${seconds(t)}\n   Answer: ${LETTERS[q.answer]}. ${q.display}\n   Solution: ${q.solution.join(' → ')}`).join('\n\n') + '\n';
   }
   const esc0 = x => String(x).replace(/[\r\n]+/g, ' ');
   /* The exam-conditions lines shown on the results screen and in the text download. */
@@ -523,7 +558,7 @@
       <section class="panel drill-results apt-results"><h2>By topic</h2><div class="apt-table-wrap"><table class="drill-table"><thead><tr><th scope="col">Topic</th><th scope="col">Accuracy (of attempted)</th><th scope="col">Attempted</th><th scope="col">Avg time per attempted</th></tr></thead><tbody>${byTopic.map(({ t, list }) => { const att = list.filter(x => x.choice != null), right = att.filter(x => x.choice === x.q.answer).length, ts = att.map(x => x.seconds).filter(fin); return `<tr><th scope="row">${esc(t.title)}<small>${esc(sectionOf(t.section).title)}</small></th><td>${att.length ? `${right}/${att.length} (${percent(right / att.length)})` : '—'}</td><td>${att.length} of ${list.length}</td><td>${seconds(ts.length ? ts.reduce((s, x) => s + x, 0) / ts.length : null)}</td></tr>`; }).join('')}</tbody></table></div>
       ${weakMarkup(weak)}
       <h2>Every question</h2>${items.map(({ q, choice, seconds: t, marked, visited }, i) => { const ok = choice === q.answer; return `<details class="drill-review ${ok ? 'ok' : 'miss'}" ${ok ? '' : 'open'}><summary><span>${ok ? '✓' : choice == null ? '–' : '✗'}</span> ${i + 1}. ${esc(topicOf(q.topic).title)}${marked ? ' ★' : ''} <small class="note">${seconds(t)}</small></summary>
-        ${q.passage ? passageMarkup(q.passage, false) : ''}${q.table ? tableMarkup(q.table) : ''}${q.chart ? chartMarkup(q.chart) : ''}<p class="apt-prompt">${esc(q.prompt)}</p>${optionsMarkup(q, choice, true)}
+        ${q.passage ? passageMarkup(q.passage, false) : ''}${q.table ? tableMarkup(q.table) : ''}${q.chart ? chartMarkup(q.chart) : ''}${q.code ? codeMarkup(q.code) : ''}${q.figure ? figureMarkup(q.figure) : ''}<p class="apt-prompt">${esc(q.prompt)}</p>${optionsMarkup(q, choice, true)}
         <p>${choice == null ? unansweredLabel(isTest ? A.outcome({ q, choice, seconds: t, visited }, 'test') : 'wrong') + '.' : `You chose <b>${LETTERS[choice]}</b>.`} Answer: <b>${LETTERS[q.answer]}. ${esc(q.display)}</b></p>${solutionMarkup(q)}</details>`; }).join('')}
       <div class="actions">${wrongOnes.length ? `<button class="primary" id="aptRetry">Retry the ${wrongOnes.length} I got wrong</button>` : ''}${leftOnes.length ? `<button ${wrongOnes.length ? '' : 'class="primary"'} id="aptLeft">Attempt the ${leftOnes.length} I left unanswered</button>` : ''}<button ${wrongOnes.length || leftOnes.length ? '' : 'class="primary"'} id="aptAgain">${res.mode === 'test' ? 'New test, same settings' : 'New practice, same settings'}</button><button id="aptBack">Aptitude home</button><button id="aptDownload">Download summary</button></div></section>`;
     const retrySet = list => beginPractice(list.map(x => JSON.parse(JSON.stringify(x.q))), 'retry', A.MIXES[res.level] ? A.MIXES[res.level][1] : res.level);
@@ -553,7 +588,7 @@
       ${shared && !c.paper.match ? `<p class="apt-warn" id="aptMismatch" role="alert"><b>Different questions.</b> This copy of the site generates different questions from the organiser's, so results will not be comparable with theirs. You can still take the test. Your result line carries its own check value, so it will be listed apart from theirs.</p>` : ''}
       <section class="panel apt-brief" id="aptBrief"><div class="apt-table-wrap"><table class="apt-data"><caption>${c.strict ? 'Exam conditions' : 'Test'}: what to expect</caption><thead><tr><th scope="col">Section</th><th scope="col">Questions</th><th scope="col">Minutes</th></tr></thead><tbody>${c.sections.map((id, i) => `<tr><th scope="row">${esc(sectionOf(id).title)}</th><td>${c.questions.filter(q => q.section === id).length}</td><td>${c.timing === 'sectional' ? mins(ms[i]) : '—'}</td></tr>`).join('')}<tr><th scope="row">${c.timing === 'sectional' ? 'Whole test' : 'One clock for the whole test'}</th><td>${c.questions.length}</td><td>${mins(total)}</td></tr></tbody></table></div>
         <dl class="apt-facts"><dt>Marking</dt><dd>${esc(markingText(c.negative))}</dd><dt>Timer</dt><dd>${c.timing === 'sectional' ? 'A separate clock for each section; a finished section is locked' : 'One clock for the whole test; move between sections as you like'}</dd><dt>Questions</dt><dd>${c.nav === 'forward' ? 'No going back to earlier questions' : 'Move freely between questions'}</dd><dt>Difficulty</dt><dd>${esc(levelTitle(c.level))}</dd></dl>
-        <h2>Rules</h2><ul class="apt-rules">${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+        <h2>Rules</h2><ul class="apt-rules">${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>${c.sections.includes('code') ? notationMarkup(true) : ''}
         ${shared ? '<label for="aptName">Your name, for the result line<input id="aptName" type="text" maxlength="40" autocomplete="off"></label>' : ''}
         <div class="actions"><button class="primary" id="aptBegin">Start the test →</button><button id="aptBriefBack">Back</button></div><p class="note">The clock ${c.strict ? 'starts' : 'starts when you'} ${c.strict ? 'when you press Start.' : 'press Start.'}</p></section>`;
     $('#aptBegin').onclick = () => {
@@ -613,7 +648,7 @@
     $('#aptPaperOpen').onclick = openCode; $('#aptPaperCode').onkeydown = e => { if (e.key === 'Enter') openCode(); };
     $('#aptCollect').onclick = renderCollect;
   }
-  const ROW_DEFAULT = { quant: [20, 25], logical: [15, 20], verbal: [20, 15] };
+  const ROW_DEFAULT = { quant: [20, 25], logical: [15, 20], verbal: [20, 15], code: [10, 15] };
   function renderNoticeForm(id) {
     const old = notices.find(n => n.id === id) || null, ids = E.SECTION_IDS;
     const n = old || { name: '', source: '', sections: [{ id: 'quant', count: 20, minutes: 25 }], timing: 'sectional', negative: 0, level: 'mixed', nav: 'free', strict: true, switchLimit: 0 };

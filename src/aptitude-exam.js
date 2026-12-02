@@ -4,8 +4,8 @@
    questions, and the result lines and ranking an organiser can collect. Nothing here stores or sends anything. */
 (function (root) {
   'use strict';
-  const LIMITS = { name: 60, source: 200, counts: { quant: 40, logical: 40, verbal: 30 }, minutes: [1, 120], notices: 10, switchLimits: [0, 3, 5] };
-  const SECTION_IDS = ['quant', 'logical', 'verbal'];
+  const LIMITS = { name: 60, source: 200, counts: { quant: 40, logical: 40, verbal: 30, code: 30 }, minutes: [1, 120], notices: 10, switchLimits: [0, 3, 5] };
+  const SECTION_IDS = ['quant', 'logical', 'verbal', 'code']; // paper codes store these ids, so old codes (without 'code') still decode
   // The same values as the marking select in aptitude.js (NEGATIVES) and the difficulty select in the timed-test form.
   const NEGATIVES = [0, 0.25, 1 / 3, 0.5];
   const DEFAULT_LEVELS = ['easy', 'medium', 'hard', 'advanced', 'expert', 'mixed', 'mixed-high'];
