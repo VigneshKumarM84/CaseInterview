@@ -128,3 +128,30 @@ body:has(.flow-screen.fit) main{padding-top:8px}.flow-screen.fit .flow-head{flex
 /* Silent mode switch in the header */
 .silent-toggle{flex:none;padding:6px 12px;font-size:12px;border-radius:999px;white-space:nowrap}
 .silent-toggle[aria-pressed=true]{background:#fff3d6;border-color:#d9a441;color:#6b4a0c;font-weight:700}
+
+/* Header band: the brand's dark green across the full width, so the header stands apart from the pale page.
+   The box-shadow and clip-path extend the colour to both edges without changing the centred header itself. */
+header{background:var(--green);color:#eef4e9;border-bottom:0;box-shadow:0 0 0 100vmax var(--green);clip-path:inset(0 -100vmax)}
+header .brand{color:#fff}
+header .brand-icon{background:var(--lime);color:var(--green)}
+header nav button{color:#dfe8d9}
+header nav button:hover{background:#ffffff1f;color:#fff}
+header nav button[aria-current=page]{background:var(--lime);color:var(--green)}
+header .silent-toggle{background:transparent;border-color:#ffffff59;color:#eef4e9}
+header .silent-toggle:hover{background:#ffffff1f;border-color:#fff}
+header .local{color:#b4c3aa}
+header :focus-visible{outline-color:var(--lime)}
+
+/* "Do this next": one warm amber marks the single control to press next, so it stands out from the green.
+   On an answer screen that is the microphone until there is an answer, nothing extra while dictating (the red stop
+   button already pulses), and the next button once there is an answer. Elsewhere the bottom bar's next button. */
+:root{--go:#f5b02e;--go-hover:#e89d12}
+.flow-bar .primary{background:var(--go);border-color:var(--go);color:var(--green);font-weight:700;box-shadow:0 0 0 4px #f5b02e47,0 6px 16px #163e361f}
+.flow-bar .primary:hover:not(:disabled){background:var(--go-hover);border-color:var(--go-hover);color:var(--green)}
+.mic-hero:not(:disabled):not(.active){background:var(--go);border-color:var(--go);color:var(--green);box-shadow:0 0 0 5px #f5b02e47,0 6px 16px #163e361f}
+.mic-hero:hover:not(:disabled):not(.active){background:var(--go-hover);border-color:var(--go-hover);color:var(--green)}
+/* Before an answer, and while dictating, the next button waits quietly. */
+main:has(.dictation-box textarea:placeholder-shown) .flow-bar .primary,main:has(.mic.active) .flow-bar .primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:500;box-shadow:none}
+/* With an answer in the box, the microphone steps back to an outline: press it only to add more. */
+main:has(.dictation-box textarea:not(:placeholder-shown)) .mic-hero:not(.active):not(:disabled){background:#fff;border-color:var(--green);color:var(--green);box-shadow:none}
+main:has(.dictation-box textarea:not(:placeholder-shown)) .mic-hero:not(.active):not(:disabled):hover{background:#eef2e7}
