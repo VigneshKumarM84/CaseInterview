@@ -501,7 +501,7 @@ test('the setup offers all five levels, a two-minute pace and the Hard-to-Expert
 
 test('aptitude practice does not interfere with case sessions, the drill, peer interviews or behavioural practice', () => {
   const f = fixture(); try {
-    f.run("start('cement')"); f.$('answer').value = 'Case answer'; f.$('answer').dispatchEvent(new f.w.Event('input'));
+    f.run("start('cement')"); f.$('lrAnswer').value = 'Case answer'; f.$('lrAnswer').dispatchEvent(new f.w.Event('input'));
     f.run('CaseDrill.open()'); f.$('drillStart').click(); f.run("PeerMock.start('market')"); f.run('Behavioural.open()'); f.$('bhStart').click();
     const snap = () => ({ session: f.run('JSON.stringify(session)'), drill: f.run('JSON.stringify(CaseDrill.state().run)'), peer: f.run('JSON.stringify(PeerMock.state().run)'), bh: f.run('JSON.stringify(Behavioural.state().draft)') });
     const before = snap();

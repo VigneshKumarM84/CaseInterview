@@ -122,11 +122,14 @@ function fakeRecognition(f) {
 /* Over 25 words, with "I", a figure and no "we": it draws no follow-up on any question. */
 const FULL = 'I built the forecast in Excel and checked it every week against what actually sold. Stock-outs went from 11% to 9% across the six weeks, and I fixed the formulas whenever a product was wrong.';
 const BRIEF = 'It was at Kiranakart.';
-const type = (f, v) => input(f, f.$('dfAnswer'), v);
+/* The words of the interviewer's current turn: the last “them” bubble in the thread. */
+const said = f => q(f, '.lr-now .lr-bubble p').textContent;
+const thread = f => qa(f, '#lrThread > li').map(li => li.classList.contains('lr-aside') ? 'aside: ' + li.textContent : (li.classList.contains('lr-me') ? 'me: ' : 'them: ') + li.querySelector('p').textContent);
+const type = (f, v) => input(f, f.$('lrAnswer'), v);
 function startLine(f, line = STOCK) { f.run('DefenceTool.open()'); input(f, f.$('dfLine'), line); f.$('dfStartLine').click(); }
 function startProject(f, title, kind = 'project') { f.run('DefenceTool.open()'); f.$('dfKind').value = kind; change(f, f.$('dfKind')); input(f, f.$('dfTitle'), title); f.$('dfStartProject').click(); }
 /* Answers every remaining question (and follow-up) with the same text until the debrief shows. */
-function finishAll(f, say = FULL) { let guard = 0; while (state(f).run && guard++ < 30) { type(f, say); f.$('dfFinish').click(); } assert.equal(state(f).screen, 'debrief'); }
+function finishAll(f, say = FULL) { let guard = 0; while (state(f).run && guard++ < 30) { type(f, say); f.$('lrDone').click(); } assert.equal(state(f).screen, 'debrief'); }
 const STOCK_QS = D.lineQuestions(STOCK);
 
 test('a full line defence: only the question is shown, a brief answer draws one follow-up, then a debrief with reasons, ticks, a rewrite and a download', () => {
@@ -141,26 +144,27 @@ test('a full line defence: only the question is shown, a brief answer draws one 
     assert.deepEqual(s.run.questions.map(x => x.id), STOCK_QS.map(x => x.id)); assert.equal(f.w.location.hash, '#defence');
     // Nothing but the question: no reasons, no listen-for text, no skip, retry or help.
     const shown = () => text(f);
-    assert.match(shown(), /RÉSUMÉ DEFENCE · INTERVIEW CONDITIONS/); assert.match(shown(), /Question 1 of 5/); assert.match(shown(), /THE INTERVIEWER ASKS/); assert.equal(f.$('dfPrompt').textContent, STOCK_QS[0].text);
-    assert.equal(qa(f, '.flow-progress li').length, 5); assert.equal(qa(f, '.flow-bar .primary').length, 1); assert.equal(f.$('dfFinish').textContent, 'I have finished answering →'); assert.equal(f.$('dfExit').textContent, 'End the defence');
-    assert.deepEqual(qa(f, '#app button').map(b => b.id).filter(Boolean).filter(id => !['homeNav', 'planNav', 'resumeNav', 'aptitudeNav', 'casesNav', 'behaviouralNav', 'historyNav', 'privacy', 'closeModal'].includes(id)).sort(), ['dfExit', 'dfFinish', 'dfMic', 'speak', 'stopSpeech', 'voiceSettings']);
+    assert.match(shown(), /Résumé defence/); assert.match(shown(), /Question 1 of 5/); assert.match(q(f, '.lr-head').textContent, /Rahul/); assert.equal(said(f), STOCK_QS[0].text);
+    assert.equal(qa(f, '.lr-progress li').length, 5); assert.equal(qa(f, '.lr-done').length, 1); assert.equal(f.$('lrDone').textContent, 'Done answering →'); assert.equal(f.$('lrEnd').textContent, 'End interview'); assert.match(f.$('lrClock').textContent, /^10:00 left$/);
+    assert.deepEqual(qa(f, '#app button').map(b => b.id).filter(Boolean).sort(), ['lrDone', 'lrEnd', 'lrMic', 'lrThink'], 'no Listen, voice settings, skip, retry or help');
+    assert.match(f.$('lrStatus').textContent, /The interviewer is speaking/);
     assert.equal(q(f, '.flow-help'), null); assert(!/Why it was asked|listen for|Did your answer cover/i.test(shown()));
     for (const x of STOCK_QS[0].listenFor.concat(STOCK_QS[0].why)) assert(!shown().includes(x), x);
-    assert.deepEqual(f.w.__spoken, [STOCK_QS[0].text], 'asked aloud once, without being told to');
-    f.$('dfFinish').click(); assert.match(f.$('flowHint').textContent, /Say or type something first/); assert.equal(state(f).run.answers.length, 0);
+    assert.deepEqual(f.w.__spoken, [thread(f)[0].slice(6) + ' ' + STOCK_QS[0].text], 'greeting and first question, aloud once, without being told to');
+    f.$('lrDone').click(); assert.match(f.$('lrStatus').textContent, /Say or type something first/); assert.equal(state(f).run.answers.length, 0);
     // A brief answer draws the “brief” follow-up, and its reply is saved with the answer.
-    type(f, BRIEF); f.$('dfFinish').click(); s = state(f);
-    assert.equal(s.run.answers.length, 1); assert.equal(s.run.follow.id, 'brief'); assert.match(shown(), /Question 1 of 5 · follow-up/); assert.match(shown(), /THE INTERVIEWER FOLLOWS UP/);
-    assert.equal(f.$('dfPrompt').textContent, s.run.follow.text); assert.equal(f.w.__spoken.at(-1), s.run.follow.text); assert(!shown().includes(s.run.follow.why), 'the reason is not shown during the defence'); assert.equal(f.$('dfAnswer').value, '');
-    type(f, FULL); f.$('dfFinish').click(); s = state(f);
+    type(f, BRIEF); f.$('lrDone').click(); s = state(f);
+    assert.equal(s.run.answers.length, 1); assert.equal(s.run.follow.id, 'brief'); assert.match(shown(), /Question 1 of 5/); assert.match(q(f, '.lr-now .lr-who').textContent, /follow-up/);
+    assert.equal(said(f), s.run.follow.text); assert.equal(f.w.__spoken.at(-1), s.run.follow.text); assert(!shown().includes(s.run.follow.why), 'the reason is not shown during the defence'); assert.equal(f.$('lrAnswer').value, '');
+    type(f, FULL); f.$('lrDone').click(); s = state(f);
     assert.equal(s.run.answers[0].follow.id, 'brief'); assert.equal(s.run.answers[0].reply, FULL); assert.equal(s.run.follow, null, 'a follow-up never gets a follow-up'); assert.equal(s.run.index, 1); assert.match(shown(), /Question 2 of 5/);
     assert.equal(f.w.__spoken.length, 3);
-    for (let i = 1; i < 5; i++) { assert.equal(f.$('dfPrompt').textContent, STOCK_QS[i].text); type(f, FULL); f.$('dfFinish').click(); }
+    for (let i = 1; i < 5; i++) { assert.equal(said(f), STOCK_QS[i].text); type(f, FULL); f.$('lrDone').click(); }
     // Debrief.
     s = state(f); assert.equal(s.screen, 'debrief'); assert.equal(s.run, null); assert.equal(s.past.length, 1); assert.equal(f.w.localStorage.getItem('cr-defence-run'), 'null');
     assert.equal(s.past[0].answers.filter(a => a.follow).length, 1, 'only the brief answer drew a follow-up');
     noGaps(f, 'debrief'); assert.match(text(f), /RÉSUMÉ DEFENCE · DEFENCE OVER/); assert.match(text(f), /You answered 5 of 5 questions\./); assert(text(f).includes('“' + STOCK + '”'));
-    assert.match(q(f, '.bh-honest-box').textContent, /check whether a claim is true/);
+    assert.equal(q(f, '.bh-honest-box'), null, 'no disclaimer paragraph on the debrief'); assert.equal(qa(f, '.lr-how-link').length, 1); assert.equal(f.$('dfRetry').textContent, 'Defend this again');
     const items = qa(f, 'ol.bh-debrief > li'); assert.equal(items.length, 5);
     items.forEach((li, i) => {
       assert(li.textContent.includes(STOCK_QS[i].text)); assert(li.textContent.includes('Why it was asked: ' + STOCK_QS[i].why)); assert.equal(li.querySelectorAll('details.df-answer').length, i === 0 ? 2 : 1);
@@ -176,7 +180,7 @@ test('a full line defence: only the question is shown, a brief answer draws one 
     // The rewrite box checks the line live with the résumé checker's rules.
     assert.equal(f.$('dfRewrite').value, STOCK); assert.deepEqual(qa(f, '#dfHints li').map(x => x.textContent), D.rewriteHints(STOCK));
     const labels = () => qa(f, '#dfChecks li b').map(x => x.textContent), expect = t => R.lintBullet(t).checks.map(c => c.label);
-    assert.deepEqual(labels(), expect(STOCK)); assert(qa(f, '#dfChecks .rc-mark').length > 0); assert.match(text(f), /résumé checker’s heuristics/);
+    assert.deepEqual(labels(), expect(STOCK)); assert(qa(f, '#dfChecks .rc-mark').length > 0);
     const weak = 'Helped with various reports etc.'; input(f, f.$('dfRewrite'), weak); assert.deepEqual(labels(), expect(weak)); assert(qa(f, '#dfChecks li.warn').length > 0, 'a weak line shows warnings');
     assert.equal(qa(f, '#dfChecks li.warn').length, R.lintBullet(weak).checks.filter(c => c.status === 'warn').length);
     const better = 'Built an Excel forecast for 120 SKUs, cutting stock-outs from 11% to 9% in six weeks'; input(f, f.$('dfRewrite'), better); assert.equal(state(f).past[0].rewrite, better);
@@ -206,14 +210,14 @@ test('a project defence asks five questions in order; an empty title is refused;
     const title = 'Weekly sales report <img src=x onerror="window.__x=1">';
     input(f, f.$('dfTitle'), title); f.$('dfStartProject').click();
     const want = D.projectQuestions({ title: title, kind: 'internship' }), s = state(f);
-    assert.equal(s.run.kind, 'project'); assert.equal(s.run.projectKind, 'internship'); assert.deepEqual(s.run.questions.map(x => x.id), ['choice', 'contribution', 'failed', 'evidence', 'limit']); assert.match(text(f), /PROJECT DEFENCE · INTERVIEW CONDITIONS/);
-    for (let i = 0; i < 5; i++) { assert.match(text(f), new RegExp(`Question ${i + 1} of 5`)); assert.equal(f.$('dfPrompt').textContent, want[i].text); noGaps(f, 'question ' + i); type(f, FULL); f.$('dfFinish').click(); }
-    assert.equal(f.$('dfPrompt'), null); assert.match(text(f), /PROJECT DEFENCE · DEFENCE OVER/); assert(text(f).includes(title), 'the title is shown as text'); assert.equal(f.w.__x, undefined); assert.equal(q(f, '#app img'), null);
+    assert.equal(s.run.kind, 'project'); assert.equal(s.run.projectKind, 'internship'); assert.deepEqual(s.run.questions.map(x => x.id), ['choice', 'contribution', 'failed', 'evidence', 'limit']); assert.match(text(f), /Project defence/);
+    for (let i = 0; i < 5; i++) { assert.match(text(f), new RegExp(`Question ${i + 1} of 5`)); assert.equal(said(f), want[i].text); noGaps(f, 'question ' + i); type(f, FULL); f.$('lrDone').click(); }
+    assert.equal(f.$('lrAnswer'), null); assert.match(text(f), /PROJECT DEFENCE · DEFENCE OVER/); assert(text(f).includes(title), 'the title is shown as text'); assert.equal(f.w.__x, undefined); assert.equal(q(f, '#app img'), null);
     assert.equal(f.$('dfRewrite'), null, 'no line to rewrite for a project'); assert(f.$('dfStory')); noGaps(f, 'project debrief');
     f.run('download = (text, name) => { window.__dl = { text, name }; }'); f.$('dfDownload').click(); assert(f.run('window.__dl.text').includes('PROJECT (Internship task)')); assert(!/REWRITTEN LINE/.test(f.run('window.__dl.text')));
     // A line is escaped too.
     f.$('dfAgain').click(); assert.equal(f.w.document.activeElement.id, 'dfKind', '“Defend another” after a project opens the project panel');
-    startLine(f, '<img src=x onerror="window.__x=2"> Built a model for 120 SKUs and cut waste'); assert.equal(f.w.__x, undefined); assert(f.$('dfPrompt').textContent.includes('<img src=x')); assert.equal(q(f, '#app img'), null);
+    startLine(f, '<img src=x onerror="window.__x=2"> Built a model for 120 SKUs and cut waste'); assert.equal(f.w.__x, undefined); assert(said(f).includes('<img src=x')); assert(thread(f)[0].includes('<img src=x')); assert.equal(q(f, '#app img'), null);
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
@@ -229,7 +233,7 @@ test('the résumé checker links in: defend a bullet, rewrite it and put it back
     // Back to the original wording, then defend again: the unfinished defence is replaced after a confirm.
     f.$('resumeNav').click(); input(f, f.$('rcEdit' + idx), STOCK); let asked = 0; f.w.confirm = () => { asked++; return false; };
     q(f, `[data-defend="${idx}"]`).click(); assert.equal(asked, 1); assert.equal(state(f).run.line, edited, 'declining keeps the unfinished defence'); assert.equal(f.run('view'), 'resume');
-    f.w.confirm = () => true; q(f, `[data-defend="${idx}"]`).click(); assert.equal(state(f).run.line, STOCK); assert.equal(f.w.__spoken.at(-1), D.lineQuestions(STOCK)[0].text);
+    f.w.confirm = () => true; q(f, `[data-defend="${idx}"]`).click(); assert.equal(state(f).run.line, STOCK); assert.equal(f.w.__spoken.at(-1), thread(f)[0].slice(6) + ' ' + D.lineQuestions(STOCK)[0].text);
     finishAll(f); assert.equal(f.run('view'), 'defence');
     assert(f.$('dfPutBack'), 'the line is in the résumé loaded in the checker'); assert.equal(f.$('dfPutBack').textContent, 'Put it back in my résumé');
     const better = 'Built an Excel forecast for 120 SKUs, cutting stock-outs from 11% to 9% in six weeks';
@@ -259,7 +263,7 @@ test('the résumé checker links in: defend a bullet, rewrite it and put it back
 test('“Save as a story” copies the answers into the story bank once, and saving again updates the same story', () => {
   const f = fixture(); try {
     startLine(f); const answers = ['At Kiranakart.', 'Measured weekly.', 'A festival week.', 'I built the model.', 'Test for longer.'];
-    for (const a of answers) { type(f, a.repeat(3)); f.$('dfFinish').click(); if (state(f).run?.follow) { type(f, 'Step by step, I did it myself.'); f.$('dfFinish').click(); } }
+    for (const a of answers) { type(f, a.repeat(3)); f.$('lrDone').click(); if (state(f).run?.follow) { type(f, 'Step by step, I did it myself.'); f.$('lrDone').click(); } }
     const s = state(f).past[0]; assert.equal(f.run('Behavioural.state().stories.length'), 0);
     f.$('dfStory').click(); let st = JSON.parse(f.run('JSON.stringify(Behavioural.state().stories)'));
     assert.equal(st.length, 1); assert.equal(st[0].id, 'df' + s.id); assert.match(st[0].id, /^[\w-]{1,40}$/); const want = D.toStory({ kind: 'line', line: STOCK, answers: s.answers });
@@ -277,12 +281,13 @@ test('“Save as a story” copies the answers into the story bank once, and sav
 
 test('a reload mid follow-up resumes at the same follow-up with the typed text; unfinished defences are listed on the home page', () => {
   const f = fixture(); let g; try {
-    startLine(f); type(f, BRIEF); f.$('dfFinish').click(); const fu = state(f).run.follow; type(f, 'Typed so far but not'); at(f, 5000);
+    startLine(f); type(f, BRIEF); f.$('lrDone').click(); const fu = state(f).run.follow; type(f, 'Typed so far but not'); at(f, 5000);
     g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) });
     assert.equal(g.run('view'), 'defence'); assert.equal(state(g).screen, 'home'); assert(g.$('dfResume')); assert.match(q(g, '.bh-resume').textContent, /Question 1 of 5 · follow-up/); assert(q(g, '.bh-resume').textContent.includes('Excel model')); noGaps(g, 'resume panel');
-    g.$('dfResume').click(); assert.match(text(g), /Question 1 of 5 · follow-up/); assert.equal(g.$('dfPrompt').textContent, fu.text); assert.equal(g.$('dfAnswer').value, 'Typed so far but not'); assert.equal(g.$('dfTimerText').textContent, '0:00');
+    g.$('dfResume').click(); assert.match(text(g), /Question 1 of 5/); assert.equal(said(g), fu.text); assert.match(q(g, '.lr-now .lr-who').textContent, /follow-up/); assert.equal(g.$('lrAnswer').value, 'Typed so far but not');
+    assert.deepEqual(thread(g).slice(0, 4).map(x => x.slice(0, 4)), ['them', 'them', 'me: ', 'them'], 'the greeting, the question, the answer and the follow-up are all still there'); assert.match(g.$('lrStatus').textContent, /Your turn\. Press the microphone or type your answer\./);
     assert.equal(g.w.__spoken, undefined, 'not read out a second time'); assert.equal(state(g).run.answers[0].text, BRIEF);
-    type(g, FULL); g.$('dfFinish').click(); assert.match(text(g), /Question 2 of 5/); assert.equal(state(g).run.answers[0].reply, FULL);
+    type(g, FULL); g.$('lrDone').click(); assert.match(text(g), /Question 2 of 5/); assert.equal(state(g).run.answers[0].reply, FULL);
     // The home page lists it under “Continue where you left off”, and carries on from there.
     g.run('home()'); const cont = q(g, '[data-continue="defence"]'); assert(cont); assert.match(cont.textContent, /Defence/); assert(cont.textContent.includes('Built an Excel model')); assert.match(cont.textContent, /Question 2 of 5/);
     cont.click(); assert.equal(g.run('view'), 'defence'); assert.match(text(g), /Question 2 of 5/);
@@ -294,15 +299,15 @@ test('a reload mid follow-up resumes at the same follow-up with the typed text; 
 
 test('“End the defence”: nothing answered discards it, something answered goes to the debrief, and cancelling keeps going', () => {
   const f = fixture(); try {
-    startLine(f); type(f, 'Half a thought'); let msg = ''; f.w.confirm = m => { msg = m; return false; }; f.$('dfExit').click();
-    assert.equal(state(f).screen, 'question'); assert.match(msg, /Nothing has been answered/); assert.equal(f.$('dfAnswer').value, 'Half a thought');
-    f.w.confirm = () => true; f.$('dfExit').click(); assert.equal(state(f).run, null); assert.equal(state(f).past.length, 0); assert.equal(state(f).screen, 'home'); assert(f.$('dfStartLine')); assert.equal(f.$('dfResume'), null);
-    startLine(f); type(f, FULL); f.$('dfFinish').click(); type(f, 'Not saved'); f.w.confirm = m => { msg = m; return true; }; f.$('dfExit').click();
+    startLine(f); type(f, 'Half a thought'); let msg = ''; f.w.confirm = m => { msg = m; return false; }; f.$('lrEnd').click();
+    assert.equal(state(f).screen, 'question'); assert.match(msg, /Nothing has been answered/); assert.equal(f.$('lrAnswer').value, 'Half a thought');
+    f.w.confirm = () => true; f.$('lrEnd').click(); assert.equal(state(f).run, null); assert.equal(state(f).past.length, 0); assert.equal(state(f).screen, 'home'); assert(f.$('dfStartLine')); assert.equal(f.$('dfResume'), null);
+    startLine(f); type(f, FULL); f.$('lrDone').click(); type(f, 'Not saved'); f.w.confirm = m => { msg = m; return true; }; f.$('lrEnd').click();
     assert.match(msg, /not saved/); const s = state(f); assert.equal(s.screen, 'debrief'); assert.equal(s.run, null); assert.equal(s.past.length, 1); assert.equal(s.past[0].answers.length, 1);
     assert.match(text(f), /You answered 1 of 5 questions\./); assert.equal(qa(f, 'ol.bh-debrief > li .note').filter(n => n.textContent === 'Not asked.').length, 4);
     assert.equal(qa(f, '[data-df-heard]').length, 3, 'only the answered question has ticks'); assert(!text(f).includes('Not saved')); noGaps(f, 'early debrief');
     // Ended during a follow-up: the main answer is kept, and the follow-up is shown as not answered.
-    startLine(f); type(f, BRIEF); f.$('dfFinish').click(); f.$('dfExit').click(); assert.equal(state(f).past[0].answers.length, 1); assert.equal(state(f).past[0].answers[0].follow, null); assert.match(text(f), /You answered 1 of 5/);
+    startLine(f); type(f, BRIEF); f.$('lrDone').click(); f.$('lrEnd').click(); assert.equal(state(f).past[0].answers.length, 1); assert.equal(state(f).past[0].answers[0].follow, null); assert.match(text(f), /You answered 1 of 5/);
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
@@ -318,10 +323,10 @@ test('corrupt or half-edited stored sessions are ignored or repaired without err
     // A run whose index points past its answers is repaired to the first unanswered question; the typed text is kept.
     const a1 = { id: 'walk', text: 'Answer one', follow: { text: 'Q?', why: 'w' }, reply: 'Reply one' };
     g = fixture({ storage: { 'cr-defence-run': JSON.stringify({ kind: 'line', line: 'Built a thing with care', questions: [q1, q2], answers: [a1], index: 7, follow: { text: 'Why?' }, draft: 'hello', elapsedMs: 90000 }) } });
-    let r = state(g).run; assert.equal(r.index, 1); assert.equal(r.follow, null, 'a follow-up stored after one was already answered is dropped'); assert.equal(r.draft, 'hello'); g.run('DefenceTool.resume()'); assert.match(text(g), /Question 2 of 2/); assert.equal(g.$('dfAnswer').value, 'hello'); assert.equal(g.$('dfTimerText').textContent, '1:30');
+    let r = state(g).run; assert.equal(r.index, 1); assert.equal(r.follow, null, 'a follow-up stored after one was already answered is dropped'); assert.equal(r.draft, 'hello'); g.run('DefenceTool.resume()'); assert.match(text(g), /Question 2 of 2/); assert.equal(g.$('lrAnswer').value, 'hello'); assert.equal(state(g).run.elapsedMs, 90000); assert.equal(r.budgetMs, 600000, 'an older run gets the 10-minute limit'); assert.equal(r.usedMs, 0);
     // An answer with a follow-up still pending is a valid place to resume.
     const g2 = fixture({ storage: { 'cr-defence-run': JSON.stringify({ kind: 'line', line: 'Built a thing with care', questions: [q1, q2], answers: [{ id: 'walk', text: 'Answer one' }], index: 3, follow: { id: 'brief', text: 'Why?', why: 'Short.' }, draft: 'part' }) } }); try {
-      assert.equal(state(g2).run.index, 0); assert.equal(state(g2).run.follow.text, 'Why?'); g2.run('DefenceTool.resume()'); assert.match(text(g2), /Question 1 of 2 · follow-up/); assert.equal(g2.$('dfAnswer').value, 'part'); assert.deepEqual(g2.errors, []);
+      assert.equal(state(g2).run.index, 0); assert.equal(state(g2).run.follow.text, 'Why?'); g2.run('DefenceTool.resume()'); assert.match(text(g2), /Question 1 of 2/); assert.match(q(g2, '.lr-now .lr-who').textContent, /follow-up/); assert.equal(g2.$('lrAnswer').value, 'part'); assert.deepEqual(g2.errors, []);
     } finally { g2.dom.window.close(); }
     // A run with every question answered and no debrief is finished on load.
     h = fixture({ storage: { 'cr-defence-run': JSON.stringify({ kind: 'line', line: 'Built a thing with care', questions: [q1, q2], answers: [a1, { id: 'limit', text: 'Answer two' }], index: 1 }) } });
@@ -334,24 +339,24 @@ test('corrupt or half-edited stored sessions are ignored or repaired without err
 
 test('dictation fills the answer and marks it as spoken; the clock starts with the first words', async () => {
   const f = fixture(); try {
-    const rec = fakeRecognition(f); startLine(f); at(f, 1000000); assert.equal(f.$('dfTimerText').textContent, '0:00', 'the clock waits for the first words');
-    f.$('dfMic').click(); assert.equal(rec.made.length, 1); assert.equal(rec.made[0].lang, 'en-IN'); assert.equal(state(f).run.voice, true); assert.equal(f.$('dfMic').textContent, '■ Stop dictation');
-    rec.say('I built the model myself'); assert.equal(f.$('dfAnswer').value, 'I built the model myself'); assert.equal(state(f).run.draft, 'I built the model myself'); assert.equal(f.$('dfAnswer').readOnly, true);
-    at(f, 1042000); await new Promise(r => setTimeout(r, 700)); assert.equal(f.$('dfTimerText').textContent, '0:42', 'the clock updates every half second');
-    f.$('dfFinish').click(); const s = state(f); assert.equal(s.run.answers[0].voice, true); assert.equal(s.run.answers[0].seconds, 42); assert.equal(rec.made[0].aborted, true, 'dictation stops when the answer is handed in');
-    assert.equal(s.run.voice, false, 'the next answer starts as typed'); assert.equal(s.run.follow.id, 'brief'); assert.equal(f.$('dfTimerText').textContent, '0:00');
+    const rec = fakeRecognition(f); startLine(f); at(f, 1000000); assert.equal(state(f).run.elapsedMs, 0, 'the answer clock waits for the first words');
+    f.$('lrMic').click(); assert.equal(rec.made.length, 1); assert.equal(rec.made[0].lang, 'en-IN'); assert.equal(state(f).run.voice, true); assert.equal(f.$('lrMic').textContent, '■ Stop dictation');
+    rec.say('I built the model myself'); assert.equal(f.$('lrAnswer').value, 'I built the model myself'); assert.equal(state(f).run.draft, 'I built the model myself'); assert.equal(f.$('lrAnswer').readOnly, true);
+    at(f, 1042000); await new Promise(r => setTimeout(r, 700)); assert.equal(f.$('lrClock').textContent, '9:18 left', 'the room clock counts down every half second');
+    f.$('lrDone').click(); const s = state(f); assert.equal(s.run.answers[0].voice, true); assert.equal(s.run.answers[0].seconds, 42); assert.equal(rec.made[0].aborted, true, 'dictation stops when the answer is handed in');
+    assert.equal(s.run.voice, false, 'the next answer starts as typed'); assert.equal(s.run.follow.id, 'brief'); assert.equal(s.run.elapsedMs, 0);
     // Typing starts the clock; leaving the screen pauses it, and the time is kept.
-    at(f, 2000000); type(f, 'Typed answer'); at(f, 2010000); f.run('DefenceTool.open()'); at(f, 2900000); assert.equal(state(f).run.elapsedMs, 10000); f.$('dfResume').click(); assert.equal(f.$('dfTimerText').textContent, '0:10');
+    at(f, 2000000); type(f, 'Typed answer'); at(f, 2010000); f.run('DefenceTool.open()'); at(f, 2900000); assert.equal(state(f).run.elapsedMs, 10000); f.$('dfResume').click(); assert.equal(state(f).run.elapsedMs, 10000);
     // A browser without dictation says so and still lets the student type.
-    const g = fixture(); try { startLine(g); assert.equal(g.$('dfMic').disabled, true); assert.match(g.$('dfVoiceStatus').textContent, /Dictation unavailable/); type(g, FULL); g.$('dfFinish').click(); assert.equal(state(g).run.answers[0].voice, false); assert.deepEqual(g.errors, []); } finally { g.dom.window.close(); }
+    const g = fixture(); try { startLine(g); assert.equal(g.$('lrMic').disabled, true); type(g, FULL); g.$('lrDone').click(); assert.equal(state(g).run.answers[0].voice, false); assert.deepEqual(g.errors, []); } finally { g.dom.window.close(); }
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
 test('without speech synthesis the questions are not read aloud and nothing is announced', () => {
   const f = fixture(); try {
-    f.w.speechSynthesis = undefined; startLine(f); assert.equal(f.$('toast').textContent, ''); assert.equal(f.$('speak').disabled, true); assert.equal(f.$('dfPrompt').textContent, STOCK_QS[0].text); assert.equal(state(f).run.spoken, true);
-    type(f, FULL); f.$('dfFinish').click(); assert.match(text(f), /Question 2 of 5/); assert.equal(f.$('toast').textContent, ''); assert.deepEqual(f.errors, []);
+    f.w.speechSynthesis = undefined; startLine(f); assert.equal(f.$('toast').textContent, ''); assert.equal(said(f), STOCK_QS[0].text); assert.equal(state(f).run.spoken, true);
+    type(f, FULL); f.$('lrDone').click(); assert.match(text(f), /Question 2 of 5/); assert.equal(f.$('toast').textContent, ''); assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
@@ -382,8 +387,8 @@ test('the HR page and the home page link to the defence, and its route is #defen
 
 test('the defence does not disturb other tools, and keeps to its own two storage keys', () => {
   const f = fixture(); try {
-    f.run("start('cement')"); input(f, f.$('answer'), 'Case answer'); f.run('CaseDrill.open()'); f.$('drillStart').click(); f.run("PeerMock.start('market')");
-    f.$('behaviouralNav').click(); f.$('bhStart').click(); input(f, f.$('bhAnswer'), 'I did it and we won by 10%.'); f.$('bhFinish').click(); f.run('Behavioural.stories()'); f.$('bhNewStory').click(); input(f, f.$('bhTitle'), 'Story');
+    f.run("start('cement')"); input(f, f.$('answer') || f.$('lrAnswer'), 'Case answer'); f.run('CaseDrill.open()'); f.$('drillStart').click(); f.run("PeerMock.start('market')");
+    f.$('behaviouralNav').click(); f.$('bhStart').click(); input(f, f.$('lrAnswer') || f.$('bhAnswer'), 'I did it and we won by 10%.'); (f.$('lrDone') || f.$('bhFinish')).click(); f.run('Behavioural.stories()'); f.$('bhNewStory').click(); input(f, f.$('bhTitle'), 'Story');
     const before = { session: f.run('JSON.stringify(session)'), drill: f.run('JSON.stringify(CaseDrill.state().run)'), peer: f.run('JSON.stringify(PeerMock.state().run)'), bh: f.run('JSON.stringify(Behavioural.state())') }, keys = storageOf(f);
     startLine(f); finishAll(f); input(f, f.$('dfRewrite'), 'A new line of at least four words'); startProject(f, 'Robot'); type(f, 'Half an answer');
     assert.equal(f.run('JSON.stringify(session)'), before.session); assert.equal(f.run('JSON.stringify(CaseDrill.state().run)'), before.drill); assert.equal(f.run('JSON.stringify(PeerMock.state().run)'), before.peer);
@@ -411,7 +416,7 @@ test('AI: without a key nothing is requested, the home page invites the student 
     const ai = mockAI(f, { on: false, reply: () => assert.fail('no request') });
     f.run('DefenceTool.open()'); assert.match(q(f, '#dfAiNote').textContent, /Optional: add your own API key in Settings to get AI follow-up questions and feedback\. Free keys work\./); assert.doesNotMatch(text(f), /No AI\./);
     f.$('dfAiSettings').click(); assert.equal(ai.opened, 1);
-    startLine(f); type(f, BRIEF); f.$('dfFinish').click(); await settle();
+    startLine(f); type(f, BRIEF); f.$('lrDone').click(); await settle();
     assert.equal(state(f).run.follow.id, 'brief'); assert.equal(ai.calls.length, 0);
     finishAll(f); await settle(); assert.equal(q(f, '#dfAiPanel').hidden, true); assert.equal(f.$('dfAiGo'), null); assert.equal(ai.calls.length, 0);
     assert.deepEqual(f.errors, []);
@@ -422,19 +427,18 @@ test('AI: a follow-up is asked after a main answer only, recorded with ai:true, 
   const f = fixture(); let g; try {
     const ai = mockAI(f, { reply: fu('What was the baseline?') });
     f.run('DefenceTool.open()'); assert.equal(q(f, '#dfAiNote').textContent, 'AI follow-ups and feedback are on.'); assert.equal(f.$('dfAiSettings'), null);
-    startLine(f); type(f, FULL); f.$('dfFinish').click();
-    assert.equal(f.$('dfFinish').disabled, true); assert.match(f.$('flowHint').textContent, /The interviewer is thinking…/); assert.equal(state(f).run.answers.length, 1, 'saved first');
+    startLine(f); type(f, FULL); f.$('lrDone').click();
+    assert.equal(f.$('lrDone').disabled, true); assert.match(f.$('lrStatus').textContent, /The interviewer is thinking…/); assert.equal(f.$('lrAnswer').readOnly, true); assert.equal(state(f).run.answers.length, 1, 'saved first');
     await settle();
     const c = ai.calls[0]; assert.equal(c.action, 'defence-followup'); assert.equal(c.session, null);
     assert.deepEqual(JSON.parse(JSON.stringify(c.fields)), { kind: 'line', subject: STOCK, projectKind: '', question: STOCK_QS[0].text, answer: FULL, earlier: [] });
-    let s = state(f); assert.deepEqual(s.run.follow, { id: 'ai', text: 'What was the baseline?', why: 'You gave no baseline.', ai: true }); assert.match(text(f), /Question 1 of 5 · follow-up/); assert.equal(f.$('dfPrompt').textContent, 'What was the baseline?');
-    type(f, FULL); f.$('dfFinish').click(); await settle(); assert.equal(ai.calls.length, 1, 'no follow-up to a follow-up'); s = state(f); assert.equal(s.run.index, 1); assert.equal(s.run.answers[0].follow.ai, true);
-    type(f, FULL); f.$('dfFinish').click(); await settle(); assert.equal(ai.calls.length, 2); assert.equal(ai.calls[1].fields.earlier.length, 1); assert.equal(ai.calls[1].fields.earlier[0].followUp, 'What was the baseline?'); assert.equal(ai.calls[1].fields.earlier[0].reply, FULL);
-    g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); g.run('DefenceTool.open()'); g.$('dfResume').click(); assert.match(text(g), /Question 2 of 5 · follow-up/); assert.deepEqual(state(g).run.answers[0].follow.ai, true);
-    ai.on = true; for (let k = 0; k < 20 && state(f).run; k++) { type(f, FULL); f.$('dfFinish').click(); await settle(); if (state(f).run?.follow) { type(f, FULL); f.$('dfFinish').click(); await settle(); } }
+    let s = state(f); assert.deepEqual(s.run.follow, { id: 'ai', text: 'What was the baseline?', why: 'You gave no baseline.', ai: true }); assert.match(q(f, '.lr-now .lr-who').textContent, /follow-up/); assert.equal(said(f), 'What was the baseline?');
+    type(f, FULL); f.$('lrDone').click(); await settle(); assert.equal(ai.calls.length, 1, 'no follow-up to a follow-up'); s = state(f); assert.equal(s.run.index, 1); assert.equal(s.run.answers[0].follow.ai, true);
+    type(f, FULL); f.$('lrDone').click(); await settle(); assert.equal(ai.calls.length, 2); assert.equal(ai.calls[1].fields.earlier.length, 1); assert.equal(ai.calls[1].fields.earlier[0].followUp, 'What was the baseline?'); assert.equal(ai.calls[1].fields.earlier[0].reply, FULL);
+    g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); g.run('DefenceTool.open()'); g.$('dfResume').click(); assert.match(text(g), /Question 2 of 5/); assert.match(q(g, '.lr-now .lr-who').textContent, /follow-up/); assert.deepEqual(state(g).run.answers[0].follow.ai, true);
+    ai.on = true; for (let k = 0; k < 20 && state(f).run; k++) { type(f, FULL); f.$('lrDone').click(); await settle(); if (state(f).run?.follow) { type(f, FULL); f.$('lrDone').click(); await settle(); } }
     assert.equal(state(f).screen, 'debrief');
     const asked = q(f, 'ol.bh-debrief > li .bh-asked'); assert(asked.textContent.includes('Asked by the AI interviewer: You gave no baseline.')); assert(!asked.textContent.includes('Why it was asked'));
-    assert.match(q(f, '.bh-honest-box').textContent, /Follow-ups marked as AI came from the AI interviewer, not from these rules, and it can be wrong\./);
     f.run('download = (text, name) => { window.__dl = text; }'); f.$('dfDownload').click(); assert(f.run('window.__dl').includes('Asked by the AI interviewer: You gave no baseline.'));
     assert.deepEqual([...f.errors, ...g.errors], []);
   } finally { f.w.close(); g?.w.close(); }
@@ -443,10 +447,10 @@ test('AI: a follow-up is asked after a main answer only, recorded with ai:true, 
 test('AI: an empty question means no follow-up, and a failed request falls back to the rules with a message', async () => {
   const f = fixture(); try {
     const ai = mockAI(f, { reply: fu('', '') });
-    startLine(f); type(f, BRIEF); f.$('dfFinish').click(); await settle();
+    startLine(f); type(f, BRIEF); f.$('lrDone').click(); await settle();
     assert.equal(state(f).run.follow, null); assert.equal(state(f).run.index, 1); assert.match(text(f), /Question 2 of 5/); assert.equal(state(f).run.answers.length, 1);
     ai.request = async () => { throw new Error('Quota used up.'); };
-    type(f, BRIEF); f.$('dfFinish').click(); await settle();
+    type(f, BRIEF); f.$('lrDone').click(); await settle();
     assert.equal(state(f).run.follow.id, 'brief'); assert.equal(state(f).run.follow.ai, undefined); assert.match(q(f, '.toast, #toast')?.textContent || f.w.document.body.textContent, /AI follow-up unavailable: Quota used up\. Using the built-in follow-up\./);
     assert.deepEqual(f.errors, []);
   } finally { f.w.close(); }
@@ -455,7 +459,7 @@ test('AI: an empty question means no follow-up, and a failed request falls back 
 test('AI: leaving while the interviewer is thinking drops the result and loses nothing', async () => {
   const f = fixture(); try {
     let release; const ai = mockAI(f, { reply: fu('Late?') }); const real = ai.request.bind(ai); ai.request = async (...a) => { await new Promise(r => release = r); return real(...a); };
-    startLine(f); type(f, FULL); f.$('dfFinish').click(); f.run('DefenceTool.open()'); release(); await settle();
+    startLine(f); type(f, FULL); f.$('lrDone').click(); f.run('DefenceTool.open()'); release(); await settle();
     assert.equal(state(f).run.follow, null); assert.equal(state(f).screen, 'home'); assert.equal(state(f).run.answers.length, 1);
     f.$('dfResume').click(); assert.match(text(f), /Question 2 of 5/); assert.deepEqual(f.errors, []);
   } finally { f.w.close(); }
@@ -495,4 +499,130 @@ test('AI: malformed saved feedback is dropped, and a failed feedback request sho
     const g = fixture({ storage: { 'cr-defence-past': JSON.stringify(stored) } }); try { assert.equal(state(g).past[0].aiFeedback, null); } finally { g.w.close(); }
     assert.deepEqual(f.errors, []);
   } finally { f.w.close(); }
+});
+
+/* ---------- The live interview ---------- */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const setUsed = (f, ms) => f.run(`DefenceTool.state().run.usedMs = ${ms}`);
+
+test('live: the greeting is the first turn and names the line; a long subject is cut to 120 characters', () => {
+  const f = fixture(); try {
+    startLine(f); let t = thread(f);
+    assert.equal(t.length, 2, 'greeting, then the first question'); assert.match(t[0], /^them: Hi, I'm Rahul\./); assert(t[0].includes('“' + STOCK + '”')); assert.match(t[0], /We have about 10 minutes\./); assert.equal(t[1], 'them: ' + STOCK_QS[0].text);
+    assert.equal(q(f, '#lrThread > li.lr-now').textContent.includes(STOCK_QS[0].text), true, 'only the current question is highlighted');
+    const long = 'Built an Excel model to forecast demand ' + 'for many hundreds of products across several regions and seasons '.repeat(4);
+    startLine(f, long); t = thread(f); assert(t[0].includes('…”'), 'cut with an ellipsis'); assert(!t[0].includes(long)); assert(t[0].includes(long.slice(0, 100)));
+    startProject(f, 'Weekly sales report'); assert(thread(f)[0].includes('“Weekly sales report”')); assert.match(text(f), /Project defence/);
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('live: after an answer with a follow-up the thread shows question, answer, follow-up and reply before question 2', () => {
+  const f = fixture(); try {
+    startLine(f); type(f, BRIEF); f.$('lrDone').click();
+    let t = thread(f); assert.equal(t.length, 4); assert.equal(t[2], 'me: ' + BRIEF); assert.equal(t[3], 'them: ' + state(f).run.follow.text); assert.match(qa(f, '#lrThread > li')[3].textContent, /follow-up/);
+    assert.equal(said(f), state(f).run.follow.text); assert.equal(f.$('lrAnswer').value, '');
+    type(f, FULL); f.$('lrDone').click(); t = thread(f);
+    assert.deepEqual(t.slice(1), ['them: ' + STOCK_QS[0].text, 'me: ' + BRIEF, 'them: ' + state(f).run.answers[0].follow.text, 'me: ' + FULL, 'them: ' + STOCK_QS[1].text]);
+    assert.match(text(f), /Question 2 of 5/); assert.equal(qa(f, '.lr-progress li.done').length, 1);
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('live: thinking time is offered once per answer and is remembered across a reload', () => {
+  const f = fixture(); let g; try {
+    startLine(f); assert.equal(f.$('lrThink').textContent, 'Take 20 s to think'); f.$('lrThink').click();
+    assert.equal(f.$('lrThink'), null); assert.equal(state(f).run.thought, true); assert(f.$('lrReady')); assert.match(f.$('lrStatus').textContent, /Thinking time: 20 s/);
+    g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); g.run('DefenceTool.resume()'); assert.equal(g.$('lrThink'), null, 'already used for this answer');
+    type(g, FULL); g.$('lrDone').click(); assert.equal(state(g).run.thought, false); assert(g.$('lrThink'), 'a new answer, a new chance');
+    assert.deepEqual([...f.errors, ...g.errors], []);
+  } finally { f.dom.window.close(); g?.dom.window.close(); }
+});
+
+test('live: with two minutes left the interviewer says so once, where it happened', async () => {
+  const f = fixture(); try {
+    startLine(f); type(f, FULL); f.$('lrDone').click(); setUsed(f, 600000 - 125000); await wait(600);
+    assert.equal(state(f).run.warned, false); assert.equal(qa(f, '.lr-aside').length, 0); assert.match(f.$('lrClock').textContent, /^2:0\d left$/); assert(!f.$('lrClock').classList.contains('low'));
+    setUsed(f, 600000 - 119000); await wait(600); assert.equal(state(f).run.warned, true); assert.equal(qa(f, '.lr-aside').length, 1); assert.equal(qa(f, '.lr-aside')[0].textContent, 'We have about two minutes left.'); assert(f.$('lrClock').classList.contains('low'));
+    await wait(600); assert.equal(qa(f, '.lr-aside').length, 1, 'said once');
+    // Reloaded, the aside stays between the answer and the next question.
+    const g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); try {
+      g.run('DefenceTool.resume()'); assert.deepEqual(thread(g).slice(2), ['me: ' + FULL, 'them: ' + STOCK_QS[1].text, 'aside: We have about two minutes left.'], 'the aside sits after the question it interrupted');
+      assert.deepEqual(g.errors, []);
+    } finally { g.dom.window.close(); }
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('live: when time runs out the answer in progress is saved with no follow-up, and the debrief says why', async () => {
+  const f = fixture(); let g; try {
+    const rec = fakeRecognition(f); startLine(f); type(f, FULL); f.$('lrDone').click(); type(f, BRIEF); f.$('lrMic').click(); assert.equal(rec.made.length, 1);
+    setUsed(f, 599900); await wait(700);
+    const s = state(f); assert.equal(s.screen, 'debrief'); assert.equal(s.run, null); assert.equal(s.past.length, 1); assert.equal(s.past[0].timeUp, true);
+    assert.equal(s.past[0].answers.length, 2); assert.equal(s.past[0].answers[1].text, BRIEF); assert.equal(s.past[0].answers[1].follow, null, 'no follow-up after time is up'); assert.equal(rec.made[0].aborted, true, 'the microphone is stopped');
+    assert.match(text(f), /The interviewer stopped the defence when time ran out\./); assert.match(text(f), /You answered 2 of 5 questions\./); assert.equal(f.w.localStorage.getItem('cr-defence-run'), 'null');
+    // A normal ending does not say it.
+    startLine(f); finishAll(f); assert.doesNotMatch(text(f), /when time ran out/);
+    // The note survives a reload and is in the download.
+    g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); g.run('DefenceTool.open()'); qa(g, '[data-df-view]').find(b => state(g).past.find(p => p.id === b.dataset.dfView).timeUp).click(); assert.match(text(g), /The interviewer stopped the defence when time ran out\./);
+    let saved = ''; g.w.Blob = function (parts) { saved = parts.join(''); }; g.$('dfDownload').click(); assert.match(saved, /stopped the defence when time ran out/);
+    assert.deepEqual([...f.errors, ...g.errors], []);
+  } finally { f.dom.window.close(); g?.dom.window.close(); }
+});
+
+test('live: time running out during a follow-up saves the reply, and an empty draft saves nothing', async () => {
+  const f = fixture(); try {
+    startLine(f); type(f, BRIEF); f.$('lrDone').click(); type(f, 'I did it myself, step by step.'); setUsed(f, 599900); await wait(700);
+    let s = state(f); assert.equal(s.screen, 'debrief'); assert.equal(s.past[0].answers.length, 1); assert.equal(s.past[0].answers[0].reply, 'I did it myself, step by step.'); assert.equal(s.past[0].answers[0].follow.id, 'brief');
+    // One answer given, then time runs out on an empty box: the answer stays, nothing empty is added.
+    startLine(f); type(f, FULL); f.$('lrDone').click(); type(f, '   '); setUsed(f, 599900); await wait(700);
+    s = state(f); assert.equal(s.screen, 'debrief'); assert.equal(s.past[0].answers.length, 1); assert(s.past[0].answers.every(a => a.text.trim())); assert.equal(s.past[0].timeUp, true);
+    // Nothing answered and time runs out: nothing is saved, and the student is told.
+    const before = state(f).past.length; startLine(f); setUsed(f, 599900); await wait(700);
+    s = state(f); assert.equal(s.run, null); assert.equal(s.screen, 'home'); assert.equal(s.past.length, before); assert.match(f.$('toast').textContent, /Time ran out before any answer was given/);
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('live: the clock counts only while the question screen shows, and is kept across a reload', async () => {
+  const f = fixture(); let g; try {
+    startLine(f); await wait(700); const used = state(f).run.usedMs; assert(used > 0 && used < 5000);
+    f.run('DefenceTool.open()'); const paused = state(f).run.usedMs; await wait(700); assert.equal(state(f).run.usedMs, paused, 'paused while on the home page');
+    setUsed(f, 300000); f.run('DefenceTool.state().run.draft = "kept"'); f.run('DefenceTool.resume()'); type(f, 'kept too');
+    g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); assert(state(g).run.usedMs >= 300000 && state(g).run.usedMs < 304000); g.run('DefenceTool.resume()'); assert.match(g.$('lrClock').textContent, /^(4:5\d|5:00) left$/);
+    assert.deepEqual([...f.errors, ...g.errors], []);
+  } finally { f.dom.window.close(); g?.dom.window.close(); }
+});
+
+test('live: “Defend this again” starts a new defence on the same line or project', () => {
+  const f = fixture(); try {
+    startLine(f); finishAll(f); assert.equal(f.$('dfRetry').textContent, 'Defend this again');
+    f.$('dfRetry').click(); let s = state(f); assert.equal(s.screen, 'question'); assert.equal(s.run.kind, 'line'); assert.equal(s.run.line, STOCK); assert.equal(s.run.index, 0); assert.equal(s.run.answers.length, 0); assert.equal(s.past.length, 1, 'the first defence is kept');
+    assert.equal(s.run.budgetMs, 600000); assert.equal(s.run.usedMs < 2000, true); assert(thread(f)[0].includes(STOCK)); assert.equal(thread(f).length, 2);
+    finishAll(f); assert.equal(state(f).past.length, 2);
+    startProject(f, 'Robot', 'internship'); finishAll(f); f.$('dfRetry').click(); s = state(f); assert.equal(s.run.kind, 'project'); assert.equal(s.run.title, 'Robot'); assert.equal(s.run.projectKind, 'internship'); assert.match(text(f), /Project defence/); assert(thread(f)[0].includes('“Robot”'));
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('live: the home and debrief carry one “How feedback works” link each, no disclaimers, and say the time limit', () => {
+  const f = fixture(); try {
+    f.run('DefenceTool.open()'); assert.match(text(f), /10 minutes, timed/); assert.equal(qa(f, '.lr-how-link').length, 1); assert.equal(q(f, '.bh-honest-box'), null); assert.doesNotMatch(text(f), /cannot check whether a claim is true|interview conditions|Interview conditions/i);
+    q(f, '.lr-how-link').click(); assert.match(f.$('modalContent').textContent, /How feedback works/); f.$('closeModal').click();
+    startLine(f); assert.doesNotMatch(text(f), /Interview conditions|no skipping/i); finishAll(f); assert.equal(qa(f, '.lr-how-link').length, 1); assert.doesNotMatch(text(f), /cannot check whether|checker’s heuristics|not a judgement of you/);
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('live: stored runs keep the new fields only when they are well formed', () => {
+  const q1 = { id: 'walk', text: 'Take me through it.', why: 'Because.', listenFor: ['a'] };
+  const base = { kind: 'line', line: 'Built a thing with care', questions: [q1] };
+  const f = fixture({ storage: { 'cr-defence-run': JSON.stringify({ ...base, budgetMs: 'x', usedMs: -5, thought: 1, warned: 'y', timeUp: true, asides: [{ at: 0, text: 'Two minutes.' }, { at: 'z', text: 'bad' }, { at: 1, text: '  ' }, null, { at: 99, text: 'too far' }] }) } });
+  const g = fixture({ storage: { 'cr-defence-run': JSON.stringify({ ...base, budgetMs: 900000, usedMs: 123456, asides: 'no' }), 'cr-defence-past': JSON.stringify([{ ...base, answers: [{ id: 'walk', text: 'An answer' }], timeUp: true, usedMs: 5e9 }]) } });
+  try {
+    let r = state(f).run; assert.equal(r.budgetMs, 600000); assert.equal(r.usedMs, 0); assert.equal(r.thought, true); assert.equal(r.warned, true); assert.equal(r.timeUp, false, 'an unfinished run is not timed out'); assert.deepEqual(r.asides, [{ at: 0, text: 'Two minutes.' }]);
+    r = state(g).run; assert.equal(r.budgetMs, 900000); assert.equal(r.usedMs, 123456); assert.deepEqual(r.asides, []);
+    assert.equal(state(g).past[0].timeUp, true); assert.equal(state(g).past[0].usedMs, 36e5);
+    assert.deepEqual([...f.errors, ...g.errors], []);
+  } finally { f.dom.window.close(); g.dom.window.close(); }
 });

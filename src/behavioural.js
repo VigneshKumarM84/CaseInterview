@@ -1,16 +1,20 @@
 /* Behavioural (HR) interview practice: practice interviews of a few questions in a row (answer, quick feedback,
    next question, summary), detailed feedback with STAR tagging, a STAR story bank and a printable sheet for
-   practising with a friend. "Interview conditions" runs the same questions the way the round runs: no skipping,
-   retrying or help, follow-ups chosen by BehaviouralContent.followUps, and feedback only at the end.
+   practising with a friend. The "Mock interview" runs the same questions in the live interview room (LiveRoom): one go at
+   each question, a fixed overall time limit, a running conversation, follow-ups chosen by BehaviouralContent.followUps
+   and feedback only at the end. "Learn" gives feedback after every answer.
    AI is optional: every check is computed in the browser by BehaviouralContent. With the student's own API key
-   (Settings), interview conditions can ask AI follow-ups and any answer can get AI feedback. What is sent is the
+   (Settings), the mock interview can ask AI follow-ups and any answer can get AI feedback. What is sent is the
    question, your answer and your follow-up replies; never your story bank. Uses core.js helpers and speak()/stopMedia()/attachDictation()/voiceControls()/bindSpeech()
    from cases.js. Everything is stored in this browser under cr-behavioural-* keys. */
 (() => {
   const B = BehaviouralContent;
   const ATTEMPTS_KEY = 'cr-behavioural-attempts', STORIES_KEY = 'cr-behavioural-stories', DRAFT_KEY = 'cr-behavioural-draft', PREFS_KEY = 'cr-behavioural-prefs', SET_KEY = 'cr-behavioural-set';
   const SET_SIZES = [3, 5], MAX_SET = 50;
-  /* Interview conditions, while dictating: after this much silence the interviewer takes the turn, with a warning first. */
+  const MS_PER_QUESTION = 150000, FIVE_MIN = 300000, BEAT_CAP_MS = 5000;
+  /* The overall time limit: 2.5 minutes a question, rounded down to whole minutes (3 questions: 7 minutes, 5: 12), so the greeting and the clock agree. */
+  const budgetFor = n => Math.max(1, Math.floor(n * MS_PER_QUESTION / 60000)) * 60000;
+  /* Mock interview, while dictating: after this much silence the interviewer takes the turn, with a warning first. */
   const SILENCE_MS = 7000, SILENCE_WARN_MS = 4000;
   const MAX_ATTEMPTS = 300, MAX_STORIES = 30, MAX_TEXT = 20000, EXPORT_KIND = 'case-room-behavioural-stories';
   const LANGS = [['en-IN', 'English (India)'], ['en-US', 'English (US)'], ['en-GB', 'English (UK)']]; // kept only to read an older saved preference
@@ -38,7 +42,7 @@
       question: str(a.question, 600) || (q ? q.text : 'Question'), text: str(a.text), seconds: Number.isFinite(a.seconds) && a.seconds > 0 ? a.seconds : null,
       voice: !!a.voice, storyId: typeof a.storyId === 'string' ? a.storyId.slice(0, 40) : null, tags: cleanTags(a.tags, c.frame),
       heard: Array.isArray(a.heard) ? [...new Set(a.heard.filter(i => Number.isInteger(i) && i >= 0 && i < c.listenFor.length))] : [], notes: str(a.notes, 5000), pauses: cleanPauses(a.pauses),
-      ...(a.strict ? { strict: true, cut: !!a.cut, followUps: cleanFollowUps(a.followUps) } : {}), ...(cleanAi(a.ai) ? { ai: cleanAi(a.ai) } : {}) };
+      ...(a.strict ? { strict: true, cut: !!a.cut, ...(a.timeUp ? { timeUp: true } : {}), followUps: cleanFollowUps(a.followUps) } : {}), ...(cleanAi(a.ai) ? { ai: cleanAi(a.ai) } : {}) };
   }
   /* Saved AI feedback on one answer: kept field by field, dropped whole if anything is malformed. */
   const AI_VERDICTS = ['shown', 'partly', 'not shown', 'not judged'];
@@ -52,9 +56,9 @@
   }
   /* A short signature of the transcript, to tell whether saved AI feedback still matches what is written. */
   const sigOf = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 + t.charCodeAt(i)) >>> 0; return `${t.length}:${h.toString(36)}`; };
-  /* Answers given under interview conditions carry the follow-ups that were asked and the replies to them. */
+  /* Answers given in the mock interview carry the follow-ups that were asked and the replies to them. */
   const seconds = v => Number.isFinite(v) && v > 0 ? v : null;
-  const cleanFollowUps = v => Array.isArray(v) ? v.filter(isObj).slice(0, 3).map(f => ({ rule: str(f.rule, 20), question: str(f.question, 300), why: str(f.why, 300), text: str(f.text), seconds: seconds(f.seconds), voice: !!f.voice, cut: !!f.cut, ...(f.ai ? { ai: true } : {}) })).filter(f => f.question) : [];
+  const cleanFollowUps = v => Array.isArray(v) ? v.filter(isObj).slice(0, 3).map(f => ({ rule: str(f.rule, 20), question: str(f.question, 300), why: str(f.why, 300), text: str(f.text), seconds: seconds(f.seconds), voice: !!f.voice, cut: !!f.cut, ...(f.timeUp ? { timeUp: true } : {}), ...(f.ai ? { ai: true } : {}) })).filter(f => f.question) : [];
   const cleanPlan = v => Array.isArray(v) ? v.filter(isObj).slice(0, 3).map(p => ({ id: str(p.id, 20), text: str(p.text, 300), why: str(p.why, 300), ...(p.ai ? { ai: true } : {}) })).filter(p => p.text) : [];
   const cleanPauses = p => isObj(p) && Number.isInteger(p.count) && p.count >= 0 && p.count < 1000 && Number.isFinite(p.longest) && p.longest >= 0 ? { count: p.count, longest: Math.min(p.longest, 3600) } : null;
   function cleanStory(s) {
@@ -67,7 +71,7 @@
     const q = B.findQuestion(d.qid); if (!q) return null;
     const draft = { mode: d.mode === 'mixed' || B.IDS.includes(d.mode) ? d.mode : q.competency, qid: q.id, competency: q.competency, text: str(d.text),
       elapsedMs: Number.isFinite(d.elapsedMs) && d.elapsedMs > 0 ? Math.min(d.elapsedMs, 36e5) : 0, runningSince: null, voice: !!d.voice,
-      storyId: typeof d.storyId === 'string' ? d.storyId.slice(0, 40) : null, spoken: !!d.spoken, at: Number.isFinite(d.at) ? d.at : Date.now(), pauses: cleanPauses(d.pauses),
+      storyId: typeof d.storyId === 'string' ? d.storyId.slice(0, 40) : null, spoken: !!d.spoken, thought: !!d.thought, at: Number.isFinite(d.at) ? d.at : Date.now(), pauses: cleanPauses(d.pauses),
       follow: Number.isInteger(d.follow) && d.follow > 0 && d.follow <= 3 ? d.follow : 0 };
     // A timer left running when the page closed counts only up to the last saved change.
     if (Number.isFinite(d.runningSince) && d.runningSince <= draft.at) draft.elapsedMs = Math.min(36e5, draft.elapsedMs + (draft.at - d.runningSince));
@@ -81,16 +85,18 @@
   let draft = cleanDraft(read(DRAFT_KEY, null));
   let prefs = read(PREFS_KEY, {}); if (!isObj(prefs)) prefs = {};
   prefs = { mode: prefs.mode === 'mixed' || B.IDS.includes(prefs.mode) ? prefs.mode : 'mixed', lang: LANGS.some(l => l[0] === prefs.lang) ? prefs.lang : 'en-IN', aloud: !!prefs.aloud,
-    count: SET_SIZES.includes(prefs.count) ? prefs.count : 5, goals: B.cleanGoals(prefs.goals), style: prefs.style === 'interview' ? 'interview' : 'practice' };
+    count: SET_SIZES.includes(prefs.count) ? prefs.count : 5, goals: B.cleanGoals(prefs.goals), style: prefs.style === 'practice' ? 'practice' : 'interview', target: typeof prefs.target === 'string' ? prefs.target.trim().slice(0, 80) : '' };
   // Dictation language now lives in the shared Voice settings; carry over a choice made here before.
   if (!settings.lang && prefs.lang !== 'en-IN') { settings.lang = prefs.lang; save('cr-voice', settings); }
 
   /* A practice interview: the questions, where the student is, and the saved answer for each question.
      Fixed sets (started here) end with a summary. Open sets (one question asked from elsewhere, such as a plan)
      keep offering another question. review is true while the quick feedback for the current question is showing.
-     A strict set runs under interview conditions: plan holds the follow-ups for the current question, over is true
+     A strict set is a mock interview: plan holds the follow-ups for the current question, over is true
      once every question has been asked, guessed once the student has said which answer they think was weakest,
-     and left counts the times they walked away mid-interview. */
+     and left counts the times they walked away mid-interview. budgetMs is the overall time limit and usedMs the time
+     spent on the question screen; asides are the quiet lines in the conversation ("About five minutes left"). */
+  const cleanAsides = v => Array.isArray(v) ? v.filter(a => isObj(a) && Number.isInteger(a.afterTurns) && a.afterTurns >= 0 && a.afterTurns < 500 && typeof a.text === 'string' && a.text.trim()).slice(0, 5).map(a => ({ afterTurns: a.afterTurns, text: a.text.slice(0, 200) })) : [];
   function cleanSet(v) {
     if (!isObj(v) || !Array.isArray(v.qids)) return null;
     const qids = v.qids.filter(id => B.findQuestion(id)).slice(0, MAX_SET); if (!qids.length || qids.length !== v.qids.length) return null;
@@ -99,7 +105,9 @@
     const out = { mode: v.mode === 'mixed' || B.IDS.includes(v.mode) ? v.mode : 'mixed', qids, index, answers, fixed: !!v.fixed, review: !!v.review && !!answers[index] };
     if (!v.strict || !out.fixed) return out;
     return { ...out, review: false, strict: true, plan: cleanPlan(v.plan), over: !!v.over, guessed: !!v.guessed, guess: Number.isInteger(v.guess) && v.guess >= 0 && v.guess < qids.length ? v.guess : null,
-      left: Number.isInteger(v.left) && v.left >= 0 ? Math.min(v.left, 99) : 0 };
+      left: Number.isInteger(v.left) && v.left >= 0 ? Math.min(v.left, 99) : 0,
+      budgetMs: Number.isFinite(v.budgetMs) && v.budgetMs > 0 ? Math.min(v.budgetMs, 36e5) : budgetFor(qids.length), usedMs: Number.isFinite(v.usedMs) && v.usedMs > 0 ? Math.min(v.usedMs, 72e5) : 0,
+      warned5: !!v.warned5, timeUp: !!v.timeUp, asides: cleanAsides(v.asides) };
   }
   let set = cleanSet(read(SET_KEY, null));
   let screen = 'home', current = null, editing = null, lastTick = Date.now(), busy = false, aiBusy = false; // busy: waiting for the AI interviewer
@@ -132,7 +140,7 @@
   const promptOf = d => strict() && d.follow && set.plan[d.follow - 1] ? set.plan[d.follow - 1].text : questionOf(d).text;
 
   function setHash(h) { try { window.history.replaceState(null, '', location.pathname + location.search + h); } catch { /* file:// or sandboxed frames */ } }
-  function enter(name, hash) { pauseTimer(); stopMedia(); view = 'behavioural'; screen = name; setHash(hash); window.scrollTo(0, 0); }
+  function enter(name, hash) { pauseTimer(); stopMedia(); LiveRoom.cancel(); view = 'behavioural'; screen = name; setHash(hash); window.scrollTo(0, 0); }
 
   /* ---------- Timer: starts on the first word typed or dictated, or with the button ---------- */
   const elapsed = d => Math.floor(((d?.elapsedMs || 0) + (d?.runningSince ? Date.now() - d.runningSince : 0)) / 1000);
@@ -147,29 +155,51 @@
     $('#bhTimerBtn').textContent = draft.runningSince ? 'Pause timer' : s ? 'Resume timer' : 'Start timer';
     $('#bhTimerText').className = 'bh-time ' + state;
   }
-  /* Runs every half second. Under interview conditions it also counts walking away and takes the interviewer's turn. */
+  /* Runs every half second. In the mock interview it also runs the overall clock (only while the student is on the
+     question screen: thinking time and the AI's thinking count, being away does not), counts walking away and takes
+     the interviewer's turn. A long gap between beats (a sleeping tab) counts as at most BEAT_CAP_MS. */
+  let lastSaved = 0;
   function beat(now = Date.now()) {
-    const here = view === 'behavioural' && screen === 'question';
+    const here = view === 'behavioural' && screen === 'question', dt = Math.min(Math.max(0, now - lastTick), BEAT_CAP_MS);
     if (draft?.runningSince && !here) pauseTimer(lastTick);
     lastTick = now; if (here) paintTimer();
-    if (!strict() || set.over || !draft || busy) return;
+    if (!strict() || set.over || !draft) return;
+    if (here) {
+      set.usedMs += dt; if (now - lastSaved > 5000) { lastSaved = now; saveSet(); }
+      const left = set.budgetMs - set.usedMs; LiveRoom.clock(left);
+      if (left <= 0) return timeUp();
+      if (!set.warned5 && set.budgetMs > 6 * 60000 && left <= FIVE_MIN) fiveLeft();
+    }
+    if (busy) return;
     if (!here) { if (!away) { away = true; set.left = Math.min(99, set.left + 1); saveSet(); } return; }
     away = false; takeTurn(now);
+  }
+  /* "We have about five minutes left": a quiet line in the conversation, said once. */
+  function fiveLeft() {
+    set.warned5 = true; set.asides.push({ afterTurns: turnList().length, text: LiveRoom.FIVE_LEFT }); saveSet();
+    const t = $('#lrThread'); if (t) { const li = document.createElement('li'); li.className = 'lr-aside'; li.innerHTML = `<p>${esc(LiveRoom.FIVE_LEFT)}</p>`; t.appendChild(li); }
+  }
+  /* Time is up: what the student has said so far is kept (as cut off), no more follow-ups, and the interview ends. */
+  function timeUp() {
+    if (!strict() || set.over) return;
+    pauseTimer(); stopMedia(); LiveRoom.cancel();
+    if (!busy && draft && draft.text.trim()) recordStrict(true, true);
+    set.timeUp = true; set.usedMs = Math.max(set.usedMs, set.budgetMs); endInterview(view === 'behavioural' && screen === 'question');
   }
   /* While the student is dictating, the interviewer cuts in on an answer that runs far past its time, and moves on
      after a long silence. Typed answers end only with the button, because typing speed says nothing about speaking. */
   function takeTurn(now) {
     if (!draft.voice || !recognition || draft.pauses?.last == null) return;
-    const limit = draft.follow ? B.FOLLOW_UP_MAX_S : comp(draft.competency).target[1] * B.CUT_AFTER, quiet = now - draft.pauses.last, status = $('#bhVoiceStatus');
+    const limit = draft.follow ? B.FOLLOW_UP_MAX_S : comp(draft.competency).target[1] * B.CUT_AFTER, quiet = now - draft.pauses.last, status = $('#lrStatus');
     if (elapsed(draft) > limit) return finish('cut');
     if (!draft.text.trim()) return;
     if (quiet >= SILENCE_MS) return finish('silence');
     if (!status) return;
-    if (quiet >= SILENCE_WARN_MS) status.textContent = `Finished? The interviewer moves on in ${Math.ceil((SILENCE_MS - quiet) / 1000)}s. Keep talking to carry on.`;
-    else if (status.textContent.startsWith('Finished?')) status.textContent = 'Listening… Stop to edit.';
+    if (quiet >= SILENCE_WARN_MS) LiveRoom.status(`Finished? The interviewer moves on in ${Math.ceil((SILENCE_MS - quiet) / 1000)}s. Keep talking to carry on.`);
+    else if (status.textContent.startsWith('Finished?')) LiveRoom.status('Listening… Stop to edit.');
   }
   setInterval(() => beat(), 500);
-  window.addEventListener('pagehide', () => pauseTimer());
+  window.addEventListener('pagehide', () => { pauseTimer(); if (strict() && !set.over) saveSet(); });
 
   /* ---------- Home: choose a competency, story bank and peer sheet links, history ---------- */
   function open() { enter('home', '#behavioural'); renderHome(); }
@@ -179,33 +209,33 @@
       complete: analysed.filter(x => x.structure.tagged && x.structure.parts.every(p => p.words)).length };
   }
   /* An interview with follow-ups takes about twice as long as the same questions in practice. */
-  const setupSummary = focus => `<b>${prefs.count} questions${prefs.style === 'interview' ? ' and their follow-ups' : ''}</b> · ${esc(focus)} · about ${prefs.count * (prefs.style === 'interview' ? 4 : 2)} minutes`;
-  const startLabel = () => prefs.style === 'interview' ? 'Start the interview →' : 'Start practice interview →';
+  const setupSummary = focus => `<b>${prefs.count} questions${prefs.style === 'interview' ? ' and their follow-ups' : ''}</b> · ${esc(focus)} · ${prefs.style === 'interview' ? `${budgetFor(prefs.count) / 60000} minutes, timed` : `about ${prefs.count * 2} minutes`}`;
+  const startLabel = () => prefs.style === 'interview' ? 'Start the mock interview →' : 'Start learning →';
   function renderHome() {
     pauseTimer(); stopMedia(); view = 'behavioural'; screen = 'home';
     if (stories.some(isEmptyStory)) { stories = stories.filter(s => !isEmptyStory(s)); saveStories(); }
     const gaps = B.coverage(stories).filter(c => !c.count), dq = draft && questionOf(draft), where = set && set.fixed ? ` · question ${set.index + 1} of ${set.qids.length}` : '';
     const waiting = !draft && strict() && set.over, panel = (title, note) => `<section class="panel bh-resume"><div><b>${title}</b><p class="note">${note}</p></div><div class="actions"><button class="primary" id="bhResume">Carry on →</button><button class="wu-link" id="bhDiscard">Discard</button></div></section>`;
     const resume = waiting ? panel('Interview finished', 'Your feedback is waiting.')
-      : dq && strict() ? panel('Unfinished interview · interview conditions', `Question ${set.index + 1} of ${set.qids.length}${draft.follow ? ' · follow-up' : ''} · “${esc(promptOf(draft))}” · a real interview cannot be paused, so leaving is noted in your feedback`)
+      : dq && strict() ? panel('Unfinished mock interview', `Question ${set.index + 1} of ${set.qids.length}${draft.follow ? ' · follow-up' : ''} · “${esc(promptOf(draft))}” · a real interview cannot be paused, so leaving is noted in your feedback`)
       : dq ? `<section class="panel bh-resume"><div><b>Unfinished practice interview</b><p class="note">${esc(comp(draft.competency).title)}${where} · “${esc(dq.text)}” · ${B.wordCount(draft.text)} words · ${clock(elapsed(draft))} on the clock</p></div><div class="actions"><button class="primary" id="bhResume">Carry on →</button><button class="wu-link" id="bhDiscard">Discard</button></div></section>`
       : set && set.review ? `<section class="panel bh-resume"><div><b>Unfinished practice interview</b><p class="note">${set.fixed ? `Question ${set.index + 1} of ${set.qids.length} answered` : 'Your last answer'} · feedback waiting</p></div><div class="actions"><button class="primary" id="bhResume">Carry on →</button><button class="wu-link" id="bhDiscard">Discard</button></div></section>` : '';
     const rows = B.COMPETENCIES.map(c => ({ c, s: stats(c.id) })), practised = rows.filter(r => r.s.mine.length);
     const focus = prefs.mode === 'mixed' ? 'A typical HR round' : comp(prefs.mode).title;
-    $('#app').innerHTML = `<section class="bh-head"><div class="eyebrow">HR INTERVIEW</div><h1 class="bh-title">Answer the HR round <em>with a story.</em></h1><p class="lead">A practice interview asks a few questions in a row, like the real round. Answer each one out loud or in writing, get quick feedback, then move on. No account and no cost.</p>
-      <p class="note bh-ai-note" id="bhAiNote">${aiOn() ? 'AI follow-ups (interview conditions) and AI feedback are on.' : 'Optional: add your own API key in Settings to get AI follow-up questions and feedback. Free keys work. <button class="wu-link" id="bhAiSettings">Open Settings</button>'}</p></section>${resume}
-    <div class="bh-grid"><section class="panel bh-setup"><h2>Start a practice interview</h2>
-      <fieldset><legend>How it runs</legend><div class="bh-comps">${[['practice', 'Practice', 'Feedback after every answer. You can skip, retry and open the help.'], ['interview', 'Interview conditions', 'No skipping, retrying or help. The interviewer asks follow-ups. Feedback comes only at the end.']].map(([id, title, short]) =>
+    $('#app').innerHTML = `<section class="bh-head"><div class="eyebrow">HR INTERVIEW</div><h1 class="bh-title">Answer the HR round <em>with a story.</em></h1><p class="lead">A mock interview asks a few questions in a row, like the real round, and gives you the feedback at the end. Learn mode gives feedback after every answer. Answer out loud or in writing. No account and no cost.</p>
+      <p class="note bh-ai-note" id="bhAiNote">${aiOn() ? 'AI follow-ups (mock interview) and AI feedback are on.' : 'Optional: add your own API key in Settings to get AI follow-up questions and feedback. Free keys work. <button class="wu-link" id="bhAiSettings">Open Settings</button>'}</p></section>${resume}
+    <div class="bh-grid"><section class="panel bh-setup"><h2>Set up your interview</h2>
+      <fieldset><legend>How it runs</legend><div class="bh-comps">${[['interview', 'Mock interview', 'Like the real round: one go at each question, follow-ups, feedback at the end.'], ['practice', 'Learn', 'Feedback after every answer. You can skip, retry and open the help.']].map(([id, title, short]) =>
         `<label class="bh-comp"><input type="radio" name="bhStyle" value="${id}" ${prefs.style === id ? 'checked' : ''}><span><b>${title}</b><small>${short}</small></span></label>`).join('')}</div></fieldset>
       <p class="bh-setup-summary" id="bhSetupSummary">${setupSummary(focus)}</p>
-      <div class="actions"><button class="primary" id="bhStart">${startLabel()}</button></div>
+      <div class="actions"><button class="primary" id="bhStart">${startLabel()}</button>${LiveRoom.howLink('hr')}</div>
       <details class="bh-options"><summary>Change the questions</summary>
+      <label for="bhTarget">Interviewing for (optional)</label><input id="bhTarget" class="bh-input" maxlength="80" placeholder="e.g. graduate trainee at an IT services company" value="${esc(prefs.target)}">
       <fieldset><legend>How many questions</legend><div class="bh-counts">${SET_SIZES.map(n => `<label class="drill-chip"><input type="radio" name="bhCount" value="${n}" ${prefs.count === n ? 'checked' : ''}><span><b>${n} questions</b></span></label>`).join('')}</div></fieldset>
       <fieldset><legend>Focus</legend><div class="bh-comps">${[['mixed', 'A typical HR round', 'Starts with “tell me about yourself” and “why this role”, then mixed questions']].concat(B.COMPETENCIES.map(c => [c.id, c.title, c.short])).map(([id, title, short]) => {
         const n = id === 'mixed' ? attempts.length : attempts.filter(a => a.competency === id).length;
         return `<label class="bh-comp"><input type="radio" name="bhMode" value="${id}" ${prefs.mode === id ? 'checked' : ''}><span><b>${esc(title)}</b><small>${esc(short)}${n ? ` · ${n} answer${n === 1 ? '' : 's'}` : ''}</small></span></label>`; }).join('')}</div></fieldset>
-      <label class="selfcheck"><input type="checkbox" id="bhAloud" ${prefs.aloud ? 'checked' : ''}> Read each question aloud, like an interviewer would</label></details>
-      <p class="note bh-honest">Feedback here is a set of heuristics, not a score: word counts, a filler-word list, “I” versus “we”, and the share of words you tag as Situation, Task, Action and Result. They spot habits. They cannot tell whether your story is convincing; use the “listen for” cues, or a friend, for that.</p></section>
+      <label class="selfcheck"><input type="checkbox" id="bhAloud" ${prefs.aloud ? 'checked' : ''}> Read each question aloud, like an interviewer would</label></details></section>
     <div class="bh-side"><section class="panel"><h2>Spoken English</h2><p class="note">Clear, steady speech helps every answer. Practise reading aloud, repeating sentences and one-minute talks.</p><button id="bhEnglish">Practise spoken English →</button></section><section class="panel"><h2>Story bank</h2><p class="note">Six to eight prepared stories cover most HR rounds. ${stories.length ? `You have ${stories.length} stor${stories.length === 1 ? 'y' : 'ies'}.` : 'You have not written any yet.'}</p>
       ${gaps.length ? `<p class="bh-gaps">${gaps.map(g => `<span>No ${esc(g.id)} story yet</span>`).join('')}</p>` : stories.length ? '<p class="bh-full">Every competency has at least one story.</p>' : ''}<button id="bhStories">Open story bank →</button></section>
       <section class="panel"><h2>Defend your résumé or a project</h2><p class="note">An interviewer picks one line or one project and keeps asking until they know what you did.</p><button id="bhDefence">Open résumé and project defence →</button></section>
@@ -214,7 +244,7 @@
     ${goalsPanel()}
     <section class="panel bh-history"><h2>Your answers by competency</h2>${practised.length ? `<p class="note">Medians and averages over every saved answer. Fillers are per 100 words. “STAR complete” counts answers where you tagged all four parts.</p>
       <div class="bh-table-wrap"><table class="drill-table bh-table"><thead><tr><th scope="col">Competency</th><th scope="col">Answers</th><th scope="col">Median words</th><th scope="col">Fillers /100</th><th scope="col">STAR complete</th></tr></thead><tbody>${rows.map(({ c, s }) => `<tr><th scope="row">${esc(c.title)}${s.mine.length ? `<small>Last: ${esc(day(s.mine[0].at))}</small>` : ''}</th><td>${s.mine.length || '<span class="subtle">—</span>'}</td><td>${s.words ?? '—'}</td><td>${s.fillers ?? '—'}</td><td>${c.frame === 'star' && s.mine.length ? `${s.complete}/${s.mine.length}` : '—'}</td></tr>`).join('')}</tbody></table></div>
-      ${practised.map(({ c, s }) => `<details class="bh-past" data-bh-comp="${c.id}"><summary>${esc(c.title)} · ${s.mine.length} answer${s.mine.length === 1 ? '' : 's'}</summary><ul>${s.mine.map((a, i) => `<li><div><b>${esc(a.question)}</b><span class="note">${esc(day(a.at))} · ${s.analysed[i].words} words · ${s.analysed[i].fillers.total} fillers${a.strict ? ` · interview conditions · ${a.followUps.length} follow-up${a.followUps.length === 1 ? '' : 's'}` : ''}${a.storyId && storyOf(a.storyId) ? ` · story: ${esc(storyOf(a.storyId).title || 'Untitled story')}` : ''}</span></div><div class="bh-row-actions"><button data-bh-view="${esc(a.id)}">View</button><button data-bh-delete="${esc(a.id)}" aria-label="Delete this answer">Delete</button></div></li>`).join('')}</ul><button class="drill-link" data-bh-download="${c.id}">Download ${esc(c.title.toLowerCase())} answers (.txt)</button></details>`).join('')}
+      ${practised.map(({ c, s }) => `<details class="bh-past" data-bh-comp="${c.id}"><summary>${esc(c.title)} · ${s.mine.length} answer${s.mine.length === 1 ? '' : 's'}</summary><ul>${s.mine.map((a, i) => `<li><div><b>${esc(a.question)}</b><span class="note">${esc(day(a.at))} · ${s.analysed[i].words} words · ${s.analysed[i].fillers.total} fillers${a.strict ? ` · mock interview · ${a.followUps.length} follow-up${a.followUps.length === 1 ? '' : 's'}` : ''}${a.storyId && storyOf(a.storyId) ? ` · story: ${esc(storyOf(a.storyId).title || 'Untitled story')}` : ''}</span></div><div class="bh-row-actions"><button data-bh-view="${esc(a.id)}">View</button><button data-bh-delete="${esc(a.id)}" aria-label="Delete this answer">Delete</button></div></li>`).join('')}</ul><button class="drill-link" data-bh-download="${c.id}">Download ${esc(c.title.toLowerCase())} answers (.txt)</button></details>`).join('')}
       <div class="actions"><button id="bhDownloadAll">Download all answers (.txt)</button><button id="bhClear">Delete all answers</button></div>` : '<p class="note">Your answers will appear here, grouped by competency, so you can compare attempts. They stay in this browser only.</p>'}</section>`;
     const pick = () => document.querySelector('[name=bhMode]:checked')?.value || 'mixed';
     const summary = () => { $('#bhSetupSummary').innerHTML = setupSummary(prefs.mode === 'mixed' ? 'A typical HR round' : comp(prefs.mode).title); $('#bhStart').textContent = startLabel(); };
@@ -222,6 +252,7 @@
     document.querySelectorAll('[name=bhMode]').forEach(x => x.onchange = () => { prefs.mode = pick(); savePrefs(); summary(); });
     document.querySelectorAll('[name=bhCount]').forEach(x => x.onchange = () => { prefs.count = Number(x.value); savePrefs(); summary(); });
     $('#bhAloud').onchange = e => { prefs.aloud = e.target.checked; savePrefs(); };
+    $('#bhTarget').oninput = e => { prefs.target = e.target.value.trim().slice(0, 80); savePrefs(); };
     $('#bhStart').onclick = () => { prefs.mode = pick(); savePrefs(); startSet(prefs.mode, prefs.count, { strict: prefs.style === 'interview' }); };
     if ($('#bhResume')) $('#bhResume').onclick = () => renderQuestion();
     if ($('#bhDiscard')) $('#bhDiscard').onclick = () => { if (draft && draft.text.trim() && !confirm('Discard this unfinished answer? It will not be saved.')) return; draft = null; persist(); set = null; saveSet(); renderHome(); };
@@ -252,14 +283,14 @@
   }
   function newDraft(storyId = null, follow = 0) {
     const q = B.findQuestion(set.qids[set.index]);
-    draft = { mode: set.mode, qid: q.id, competency: q.competency, text: '', elapsedMs: 0, runningSince: null, voice: false, storyId, spoken: false, at: Date.now(), pauses: null, follow };
+    draft = { mode: set.mode, qid: q.id, competency: q.competency, text: '', elapsedMs: 0, runningSince: null, voice: false, storyId, spoken: false, thought: false, at: Date.now(), pauses: null, follow };
     persist();
   }
   const replaceDraft = () => !(draft && draft.text.trim()) || confirm('Replace your unfinished answer? It will not be saved.');
   function startSet(mode, count = prefs.count, opts = {}) {
     if (!replaceDraft()) return;
     const qids = buildSet(mode, count);
-    set = { mode, qids, index: 0, answers: qids.map(() => null), fixed: true, review: false, ...(opts.strict ? { strict: true, plan: [], over: false, guessed: false, guess: null, left: 0 } : {}) }; saveSet();
+    set = { mode, qids, index: 0, answers: qids.map(() => null), fixed: true, review: false, ...(opts.strict ? { strict: true, plan: [], over: false, guessed: false, guess: null, left: 0, budgetMs: budgetFor(qids.length), usedMs: 0, warned5: false, timeUp: false, asides: [] } : {}) }; saveSet();
     newDraft(); renderQuestion();
   }
   /** One question asked from elsewhere (a plan, or "practise this question again"): an open set that can keep going. */
@@ -289,9 +320,7 @@
   function sessionHead(q, c) {
     const i = set ? set.index : 0, n = set ? set.qids.length : 1, fixed = set && set.fixed, follow = strict() && draft && draft.follow;
     const bar = fixed && n > 1 ? `<ol class="flow-progress" aria-hidden="true">${set.qids.map((_, k) => `<li class="${k < i || (k === i && set.review) ? 'done' : k === i ? 'now' : ''}"></li>`).join('')}</ol>` : '';
-    // Under interview conditions the competency is not named: the room does not tell you what a question is testing.
-    const head = strict() ? `<div class="eyebrow">HR INTERVIEW · INTERVIEW CONDITIONS</div><h2 class="section-title">Question ${i + 1} of ${n}${follow ? ' · follow-up' : ''}</h2>`
-      : `<div class="eyebrow">HR INTERVIEW · ${fixed ? `QUESTION ${i + 1} OF ${n}` : `QUESTION ${i + 1}`}</div><h2 class="section-title">${esc(c.title)}</h2>`;
+    const head = `<div class="eyebrow">HR INTERVIEW · ${fixed ? `QUESTION ${i + 1} OF ${n}` : `QUESTION ${i + 1}`}</div><h2 class="section-title">${esc(c.title)}</h2>`;
     return `<div class="flow-head"><div>${head}</div><button class="wu-link" id="bhExit">${strict() ? 'End the interview' : 'Exit · progress is saved'}</button></div>${bar}
       <div class="interviewer flow-question"><div class="eyebrow">${follow ? 'THE INTERVIEWER FOLLOWS UP' : 'THE INTERVIEWER ASKS'}</div><p id="bhPrompt">${esc(draft && strict() ? promptOf(draft) : q.text)}</p>${voiceControls()}</div>`;
   }
@@ -340,40 +369,76 @@
       onText: v => { owner.text = v; owner.voice = true; owner.pauses = B.notePause(owner.pauses, Date.now()); persist(); } });
   }
 
-  /* ---------- Interview conditions: the question and its follow-ups, with nothing to lean on ---------- */
-  function renderStrictQuestion(q, c) {
-    const prompt = promptOf(draft);
-    $('#app').innerHTML = `<section class="flow-screen fit bh-question bh-strict">${sessionHead(q, c)}
-      ${micRow('bhMic', 'bhVoiceStatus', '<span class="bh-clock"><span id="bhTimerText" class="bh-time" aria-live="off"></span></span>')}
-      <label for="bhAnswer" class="flow-label">Your answer · appears here as you speak, or type</label>
-      <div class="dictation-box"><textarea id="bhAnswer" placeholder="Your words appear here as you speak. You can also type or edit.">${esc(draft.text)}</textarea></div>
-      <p class="note bh-strict-note">Interview conditions: no skipping, retrying or help. The interviewer moves on after a long silence and cuts in if an answer runs far over. Feedback comes at the end.</p>
-      ${flowBar({ primary: '<button id="bhFinish" class="primary next">I have finished answering →</button>', hint: draft.text.trim() ? '' : 'Press the microphone to answer, or type.' })}</section>`;
-    bindSpeech(prompt); paintTimer(); bindAnswer(); away = false;
-    $('#bhExit').onclick = endEarly;
-    $('#bhFinish').onclick = () => finish();
-    // The interviewer always asks out loud where the browser can speak.
-    if (!draft.spoken) { draft.spoken = true; persist(); if (canSpeak()) speak(prompt); }
+  /* ---------- Mock interview: the live room, the question and its follow-ups, with nothing to lean on ---------- */
+  /* The conversation so far, from saved state: the greeting, every question asked with the answer and each follow-up
+     and reply, then the current prompt. Asides ("five minutes left") are slotted in where they happened. */
+  function turnList() {
+    const out = [{ from: 'them', text: LiveRoom.greeting('hr', { ms: set.budgetMs, count: set.qids.length, target: prefs.target }) }];
+    const fu = 'follow-up';
+    set.qids.forEach((qid, i) => {
+      if (i > set.index) return;
+      const q = B.findQuestion(qid), a = attempts.find(x => x.id === set.answers[i]);
+      out.push({ from: 'them', text: q.text });
+      if (a) {
+        out.push({ from: 'me', text: a.text });
+        (a.followUps || []).forEach(f => { out.push({ from: 'them', text: f.question, tag: fu }, { from: 'me', text: f.text }); });
+      }
+    });
+    if (draft && draft.follow && set.plan[draft.follow - 1]) out.push({ from: 'them', text: set.plan[draft.follow - 1].text, tag: fu });
+    return out;
+  }
+  function threadOf() {
+    const turns = turnList(), out = [], asides = k => set.asides.filter(a => a.afterTurns === k).forEach(a => out.push({ from: 'aside', text: a.text }));
+    asides(0); turns.forEach((t, i) => { out.push(t); asides(i + 1); });
+    set.asides.filter(a => a.afterTurns > turns.length).forEach(a => out.push({ from: 'aside', text: a.text }));
+    return out;
+  }
+  function renderStrictQuestion() {
+    const n = set.qids.length, i = set.index;
+    LiveRoom.mount({ kind: 'hr', title: 'HR interview', step: `Question ${i + 1} of ${n}`, progress: { done: i, total: n }, leftMs: set.budgetMs - set.usedMs, thread: threadOf(),
+      dock: { value: draft.text, thinkSeconds: 20, thinkUsed: !!draft.thought, onThink: () => { draft.thought = true; persist(); }, primaryLabel: 'Done answering →' } });
+    away = false; bindRoom();
+    $('#lrEnd').onclick = endEarly;
+    $('#lrDone').onclick = () => finish();
+    // The interviewer speaks first, then the microphone opens. After a reload the question has been asked already.
+    if (!draft.spoken) {
+      draft.spoken = true; persist();
+      const opening = i === 0 && !draft.follow ? LiveRoom.greeting('hr', { ms: set.budgetMs, count: n, target: prefs.target }) + ' ' + promptOf(draft) : promptOf(draft);
+      LiveRoom.ask(opening);
+    } else LiveRoom.status('Your turn. Press the microphone or type your answer.');
+  }
+  /* Speech and typing for the room's answer box. */
+  function bindRoom() {
+    const owner = draft, area = $('#lrAnswer');
+    area.oninput = () => { owner.text = area.value; if (area.value.trim()) startTimer(); persist(); };
+    attachDictation({ button: $('#lrMic'), target: area, status: $('#lrStatus'), language: dictationLang, isCurrent: () => draft === owner,
+      onStart: () => { owner.voice = true; owner.pauses = B.notePause(owner.pauses, Date.now(), true); startTimer(); persist(); },
+      onText: v => { owner.text = v; owner.voice = true; owner.pauses = B.notePause(owner.pauses, Date.now()); persist(); } });
+  }
+  /* Writes the draft down as the answer to the question, or as the reply to the follow-up it was answering. */
+  function recordStrict(cut, timeUp) {
+    const q = questionOf(draft), took = draft.elapsedMs ? Math.max(1, Math.round(draft.elapsedMs / 1000)) : null, extra = timeUp ? { timeUp: true } : {};
+    let a, asked;
+    if (!draft.follow) {
+      a = { id: newId('b'), at: Date.now(), competency: draft.competency, mode: draft.mode, qid: q.id, question: q.text, text: draft.text.trim(), seconds: took, voice: draft.voice, storyId: null, tags: {}, heard: [], notes: '',
+        pauses: draft.voice && draft.pauses ? { count: draft.pauses.count, longest: draft.pauses.longest } : null, strict: true, cut, ...extra, followUps: [] };
+      attempts.unshift(a); attempts = attempts.slice(0, MAX_ATTEMPTS);
+      set.answers[set.index] = a.id; set.plan = [];
+    } else {
+      a = attempts.find(x => x.id === set.answers[set.index]); asked = set.plan[draft.follow - 1];
+      if (a && asked) a.followUps.push({ rule: asked.ai ? 'ai' : asked.id, question: asked.text, why: asked.why, text: draft.text.trim(), seconds: took, voice: draft.voice, cut, ...extra, ...(asked.ai ? { ai: true } : {}) });
+    }
+    saveAttempts(); saveSet();
+    return { a, asked, q };
   }
   /* Saves the answer, then asks the next follow-up, the next question, or ends the interview. how is 'cut' when the
      interviewer interrupted and 'silence' when they moved on; both come from takeTurn(). */
   function finishStrict(how) {
     if (busy) return;
-    pauseTimer(); stopMedia();
-    const q = questionOf(draft), took = draft.elapsedMs ? Math.max(1, Math.round(draft.elapsedMs / 1000)) : null, cut = how === 'cut', owner = draft, useAi = aiOn();
-    let a, asked;
-    if (!draft.follow) {
-      a = { id: newId('b'), at: Date.now(), competency: draft.competency, mode: draft.mode, qid: q.id, question: q.text, text: draft.text.trim(), seconds: took, voice: draft.voice, storyId: null, tags: {}, heard: [], notes: '',
-        pauses: draft.voice && draft.pauses ? { count: draft.pauses.count, longest: draft.pauses.longest } : null, strict: true, cut, followUps: [] };
-      attempts.unshift(a); attempts = attempts.slice(0, MAX_ATTEMPTS);
-      set.answers[set.index] = a.id; set.plan = [];
-      if (!useAi) set.plan = ruleFollowUps(a, q, cut);
-    } else {
-      a = attempts.find(x => x.id === set.answers[set.index]); asked = set.plan[draft.follow - 1];
-      if (a && asked) a.followUps.push({ rule: asked.ai ? 'ai' : asked.id, question: asked.text, why: asked.why, text: draft.text.trim(), seconds: took, voice: draft.voice, cut, ...(asked.ai ? { ai: true } : {}) });
-    }
-    saveAttempts(); saveSet();
-    if (useAi && a && (!draft.follow || (asked && asked.ai && a.followUps.filter(f => f.ai).length < 2))) return askAi(a, owner, q, !draft.follow, cut);
+    pauseTimer(); stopMedia(); LiveRoom.cancel();
+    const cut = how === 'cut', owner = draft, useAi = aiOn(), first = !draft.follow, { a, asked, q } = recordStrict(cut, false);
+    if (first && !useAi) { set.plan = ruleFollowUps(a, q, cut); saveSet(); }
+    if (useAi && a && (first || (asked && asked.ai && a.followUps.filter(f => f.ai).length < 2))) return askAi(a, owner, q, first, cut);
     proceed(true);
   }
   const ruleFollowUps = (a, q, cut) => B.followUps(a.text, { competency: a.competency, seconds: a.seconds, voice: a.voice, cut, hypothetical: q.hypothetical });
@@ -388,8 +453,8 @@
      when none has been asked yet, and otherwise just moves on. A result that arrives after the student left is dropped. */
   async function askAi(a, owner, q, first, cut) {
     busy = true;
-    if ($('#bhFinish')) $('#bhFinish').disabled = true;
-    if ($('#flowHint')) $('#flowHint').textContent = 'The interviewer is thinking…';
+    if ($('#lrDone')) $('#lrDone').disabled = true;
+    LiveRoom.status('The interviewer is thinking…');
     let got = null, failure = null;
     try { got = (await ai().request('behavioural-followup', null, { competency: a.competency, question: a.question, answer: a.text, followUps: a.followUps.map(f => ({ question: f.question, answer: f.text })) })).result; } catch (e) { failure = e; }
     busy = false;
@@ -412,7 +477,10 @@
 
   function finish(how) {
     if (!draft) return;
-    if (!draft.text.trim()) return nudge(strict() ? 'Say or type something first. If you have no example, say so and explain what you would do.' : 'Speak or type your answer first, so there is something to give feedback on.', '#bhAnswer');
+    if (!draft.text.trim()) {
+      if (!strict()) return nudge('Speak or type your answer first, so there is something to give feedback on.', '#bhAnswer');
+      LiveRoom.status('Say or type something first. If you have no example, say so and explain what you would do.'); const box = $('#lrAnswer'); if (box) box.focus(); return;
+    }
     if (strict()) return finishStrict(how);
     pauseTimer(); stopMedia();
     const q = questionOf(draft), a = { id: newId('b'), at: Date.now(), competency: draft.competency, mode: draft.mode, qid: q.id, question: q.text, text: draft.text.trim(),
@@ -501,7 +569,8 @@
   /* ---------- After an interview under interview conditions: your own call first, then everything at once ---------- */
   const flagsOf = r => [r.time, r.fillers, r.pronouns, ...r.delivery.checks].filter(x => x && x.level && x.level !== 'ok' && x.text);
   const whyLine = (f, plain) => `${f.ai ? 'Asked by the AI interviewer: ' : 'Why it was asked: '}${plain ? f.why : esc(f.why)}`;
-  const replyNote = f => `${B.wordCount(f.text)} words${f.seconds ? ` · ${secs(f.seconds)}` : ''}${f.cut ? ' · the interviewer moved on' : ''}`;
+  const replyNote = f => `${B.wordCount(f.text)} words${f.seconds ? ` · ${secs(f.seconds)}` : ''}${f.timeUp ? ' · time ran out' : f.cut ? ' · the interviewer moved on' : ''}`;
+  const timeUpNote = s => s.timeUp ? '<p class="note bh-timeup">The interviewer stopped the interview when time ran out.</p>' : '';
   function renderDebrief() {
     const s = set, rows = s.qids.map((qid, i) => ({ i, q: B.findQuestion(qid), a: attempts.find(x => x.id === s.answers[i]) })), answered = rows.filter(r => r.a);
     if (!answered.length) { set = null; saveSet(); return renderHome(); }
@@ -509,28 +578,32 @@
     if (!s.guessed) {
       // A real interview ends without feedback. Asking for the student's own judgement first keeps that moment.
       $('#app').innerHTML = `<section class="flow-screen bh-summary"><div class="eyebrow">HR INTERVIEW · INTERVIEW OVER</div><h1 class="bh-title">Before you see <em>the feedback.</em></h1>
-        <p class="lead">You leave a real interview without knowing how it went. Make your own call first.</p>
+        ${timeUpNote(s)}<p class="lead">You leave a real interview without knowing how it went. Make your own call first.</p>
         <fieldset class="bh-guess"><legend>Which answer was your weakest?</legend>${answered.map(({ i, q }) => `<label class="selfcheck"><input type="radio" name="bhGuess" value="${i}"> Question ${i + 1}: ${esc(q.text)}</label>`).join('')}
           <label class="selfcheck"><input type="radio" name="bhGuess" value="" checked> Not sure</label></fieldset>
         ${flowBar({ primary: '<button class="primary next" id="bhReveal">See the feedback →</button>' })}</section>`;
       $('#bhReveal').onclick = () => { const v = document.querySelector('[name=bhGuess]:checked')?.value; s.guess = v === '' || v == null ? null : Number(v); s.guessed = true; saveSet(); renderDebrief(); };
-      if (canSpeak()) speak('Thank you. That is the end of the interview.');
+      if (canSpeak()) speak(s.timeUp ? LiveRoom.TIME_UP.hr : 'Thank you. That is the end of the interview.');
       return;
     }
     const seen = answered.map(r => ({ ...r, r: analyseA(r.a) })).map(r => ({ ...r, flags: flagsOf(r.r) })), asked = seen.reduce((n, r) => n + r.a.followUps.length, 0);
     const most = seen.reduce((m, r) => r.flags.length > m.flags.length ? r : m, seen[0]), mine = seen.find(r => r.i === s.guess);
     const count = n => `${n} habit${n === 1 ? '' : 's'}`;
     const call = !mine ? '' : `<p class="bh-honest-box"><b>Your call: question ${mine.i + 1}.</b> ${most.flags.length === 0 ? 'The checks flagged no habits on any answer.' : mine.flags.length === most.flags.length ? `The checks flagged the most there too (${count(mine.flags.length)}).` : `The checks flagged ${count(mine.flags.length)} there and ${count(most.flags.length)} on question ${most.i + 1}.`} They count delivery habits and cannot tell which answer was more convincing, so read both before you decide.</p>`;
+    const weak = mine || most, wc = comp(weak.a.competency);
+    const strong = `<section class="panel bh-strong"><h2>What a strong answer covers</h2><p class="note">${mine ? 'The answer you picked as weakest' : 'The answer with the most habits flagged'}: question ${weak.i + 1}, “${esc(weak.a.question)}”.</p><ul class="bh-cues">${wc.listenFor.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`;
     $('#app').innerHTML = `<section class="flow-screen bh-summary"><div class="eyebrow">HR INTERVIEW · INTERVIEW OVER</div><h1 class="bh-title">You answered ${answered.length} of ${rows.length} question${rows.length === 1 ? '' : 's'} and ${asked} follow-up${asked === 1 ? '' : 's'}.</h1>
-      <p class="note">${seen.some(r => r.a.followUps.some(f => f.ai)) ? 'Some follow-ups were asked by an AI interviewer from your answer; the rest were picked by simple rules. ' : 'Follow-ups were picked by simple rules (answer length, “I” against “we”, whether a number, a result or a lesson was found) or taken from a prepared list. '}Each one says why it was asked. None of them is a judgement of your answer.</p>
+      ${timeUpNote(s)}<p class="note">${LiveRoom.howLink('hr')}</p>
       ${s.left ? `<p class="bh-honest-box"><b>You left the interview ${s.left} time${s.left === 1 ? '' : 's'}.</b> A real interview cannot be paused, so plan for one uninterrupted sitting next time.</p>` : ''}${call}
-      <ol class="bh-debrief">${rows.map(({ i, q, a }) => { const x = seen.find(r => r.i === i); return `<li><h3>${esc(q ? q.text : 'Question')}</h3>${!a ? '<p class="note">Not answered.</p>' : `<p class="note">${x.r.words} words · ${a.seconds ? secs(a.seconds) : 'not timed'}${a.cut ? ' · the interviewer cut in' : ''} · ${x.flags.length ? `${count(x.flags.length)} flagged` : 'no habits flagged'}</p>
+      ${strong}
+      <ol class="bh-debrief">${rows.map(({ i, q, a }) => { const x = seen.find(r => r.i === i); return `<li${i === weak.i ? ' class="bh-weak"' : ''}><h3>${esc(q ? q.text : 'Question')}</h3>${!a ? '<p class="note">Not answered.</p>' : `<p class="note">${x.r.words} words · ${a.seconds ? secs(a.seconds) : 'not timed'}${a.timeUp ? ' · time ran out' : a.cut ? ' · the interviewer cut in' : ''} · ${x.flags.length ? `${count(x.flags.length)} flagged` : 'no habits flagged'}</p>
         ${x.flags.length ? checkList(x.flags) : ''}${a.followUps.map(f => `<div class="bh-asked"><p><b>Follow-up:</b> “${esc(f.question)}”</p><p class="note">${whyLine(f)}</p><p class="note">Your reply: ${replyNote(f)}</p></div>`).join('')}
-        <button class="wu-link" data-bh-view="${esc(a.id)}">Read your answers and check the structure</button>`}</li>`; }).join('')}</ol>
+        <div class="bh-row-actions"><button class="wu-link" data-bh-view="${esc(a.id)}">Read your answers and check the structure</button><button data-bh-retry="${esc(a.id)}">Try this question again</button></div>`}</li>`; }).join('')}</ol>
       ${flowBar({ back: '<button class="wu-link" id="bhBack">Back to HR interview</button>', primary: '<button class="primary" id="bhStart">Start another interview →</button>' })}</section>`;
     $('#bhBack').onclick = () => { set = null; saveSet(); renderHome(); };
     $('#bhStart').onclick = () => { set = null; saveSet(); startSet(prefs.mode, prefs.count, { strict: true }); };
     document.querySelectorAll('[data-bh-view]').forEach(b => b.onclick = () => feedback(b.dataset.bhView));
+    document.querySelectorAll('[data-bh-retry]').forEach(b => b.onclick = () => { const a = attempts.find(x => x.id === b.dataset.bhRetry); if (a) ask(a.mode, { qid: a.qid || undefined }); });
     movesCheck(s);
   }
 
@@ -564,7 +637,7 @@
     const a = attempts.find(x => x.id === id); if (!a) return renderHome();
     enter('feedback', '#behavioural'); current = a.id;
     const c = comp(a.competency), linked = storyOf(a.storyId), inSet = !!(set && set.review && set.answers[set.index] === a.id), inDebrief = strict() && set.over && set.guessed && set.answers.includes(a.id);
-    const asked = a.strict && a.followUps.length ? `<h2>Follow-ups you were asked</h2><p class="note">Asked under interview conditions. The checks above cover your first answer only.</p>${a.followUps.map(f => `<div class="bh-asked"><p><b>“${esc(f.question)}”</b></p><p class="note">${whyLine(f)}</p><p class="transcript">${esc(f.text)}</p><p class="note">${replyNote(f)}</p></div>`).join('')}` : '';
+    const asked = a.strict && a.followUps.length ? `<h2>Follow-ups you were asked</h2><p class="note">Asked in the mock interview. The checks above cover your first answer only.</p>${a.followUps.map(f => `<div class="bh-asked"><p><b>“${esc(f.question)}”</b></p><p class="note">${whyLine(f)}</p><p class="transcript">${esc(f.text)}</p><p class="note">${replyNote(f)}</p></div>`).join('')}` : '';
     $('#app').innerHTML = `<div class="eyebrow">YOUR ANSWER · ${esc(c.title.toUpperCase())} · ${esc(day(a.at))}</div><h1 class="bh-q">${esc(a.question)}</h1>
       <p class="bh-honest-box"><b>Heuristics, not a score.</b> These numbers come from counting words and matching word lists. They can point out habits such as a long set-up, lots of fillers or “we” where the interviewer wants “I”, but they cannot judge whether your answer is good. Judge that against the “listen for” cues below.</p>
       <div id="bhMetrics">${metrics(a, analyseA(a))}</div>
@@ -631,7 +704,7 @@
   function attemptText(a) {
     const c = comp(a.competency), r = analyseA(a), st = r.structure, s = storyOf(a.storyId);
     return `CASE ROOM — BEHAVIOURAL PRACTICE\n${new Date(a.at).toLocaleString()} · ${c.title}${s ? `\nStory: ${s.title || 'Untitled story'}` : ''}\n\nQUESTION\n${a.question}\n\nYOUR ANSWER\n${a.text}\n\n` +
-      (a.strict ? `ASKED UNDER INTERVIEW CONDITIONS${a.cut ? ' (the interviewer cut in)' : ''}\n${a.followUps.map((f, i) => `Follow-up ${i + 1}: ${f.question}\n${whyLine(f, true)}\nYour reply (${replyNote(f)}): ${f.text}\n`).join('') || 'No follow-ups were answered.\n'}\n` : '') +
+      (a.strict ? `ASKED IN THE MOCK INTERVIEW${a.timeUp ? ' (time ran out)' : a.cut ? ' (the interviewer cut in)' : ''}\n${a.followUps.map((f, i) => `Follow-up ${i + 1}: ${f.question}\n${whyLine(f, true)}\nYour reply (${replyNote(f)}): ${f.text}\n`).join('') || 'No follow-ups were answered.\n'}\n` : '') +
       `HEURISTIC CHECKS (word counts and word lists, not a score)\nWords: ${r.words} (about ${secs(r.estSeconds)} at ${B.SPEAKING_WPM} words a minute)\nTime on the clock: ${a.seconds ? secs(a.seconds) : 'not timed'}${r.pace ? ` · ${r.pace.wpm} words a minute` : ''}\n` +
       `Filler words: ${r.fillers.total} (${r.fillers.per100} per 100 words)${r.fillers.total ? ' — ' + Object.entries(r.fillers.counts).map(([k, n]) => `${k} ×${n}`).join(', ') : ''}\n"I": ${r.pronouns.i} · "we": ${r.pronouns.we}\n- ${r.time.text}\n` +
       r.delivery.checks.map(x => `- ${x.text}\n`).join('') + B.goalChecks(r, prefs.goals).map(g => `[${g.met == null ? '-' : g.met ? 'x' : ' '}] Goal: ${g.text}\n`).join('') +

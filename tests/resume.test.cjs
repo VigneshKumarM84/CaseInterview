@@ -514,7 +514,7 @@ test('saving is off by default, works when switched on, and the delete button cl
 
 test('the résumé checker does not interfere with case sessions or the other tools', () => {
   const f = fixture(); try {
-    f.run("start('cement')"); f.$('answer').value = 'Case answer'; f.$('answer').dispatchEvent(new f.w.Event('input'));
+    f.run("start('cement')"); f.$('lrAnswer').value = 'Case answer'; f.$('lrAnswer').dispatchEvent(new f.w.Event('input'));
     f.run('CaseDrill.open()'); f.$('drillStart').click(); f.run("PeerMock.start('market')"); f.run('Behavioural.open()'); f.$('bhStart').click();
     const snap = () => ({ session: f.run('JSON.stringify(session)'), drill: f.run('JSON.stringify(CaseDrill.state().run)'), peer: f.run('JSON.stringify(PeerMock.state().run)'), bh: f.run('JSON.stringify(Behavioural.state().draft)'), apt: f.run('JSON.stringify(Aptitude.state().run)') });
     const before = snap(), storageBefore = Object.keys(f.w.localStorage).sort();

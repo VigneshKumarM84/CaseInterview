@@ -5,11 +5,12 @@ const { fixture } = require('./dom.cjs');
 const doc = f => f.w.document, text = f => f.$('app').textContent;
 const input = (f, id, v) => { const el = f.$(id); el.value = v; el.dispatchEvent(new f.w.Event('input', { bubbles: true })); };
 const primaries = f => doc(f).querySelectorAll('.flow-bar .primary').length;
+const learn = f => { const r = doc(f).querySelector('input[name=bhStyle][value=practice]'); r.click(); r.dispatchEvent(new f.w.Event('change')); };
 const ANSWER = 'I am a final-year commerce student. I ran the college fest budget and cut costs by 12%. I want this role because I like working with numbers and people.';
 
 test('a practice interview runs question → quick feedback → next question → summary, with one next step each time', () => {
   const f = fixture(); try {
-    f.$('behaviouralNav').click();
+    f.$('behaviouralNav').click(); learn(f);
     assert.match(f.$('bhSetupSummary').textContent, /5 questions · A typical HR round · about 10 minutes/);
     assert(!doc(f).querySelector('.bh-options').open, 'focus and length are tucked away');
     f.$('bhStart').click();
@@ -78,15 +79,15 @@ test('voice options live in one window: English voices first, Indian English on 
   } finally { f.dom.window.close(); }
 });
 
-test('case stages: one next step, the reason shown next to it, and the previous stage as a link', () => {
+test('case stages: one next step, the reason shown above the answer, and no way back', () => {
   const f = fixture(); try {
     f.run("start('cement')");
-    assert.equal(primaries(f), 1); assert.equal(f.$('back'), null, 'no going back from the first stage'); assert(f.$('saveExit'));
-    assert.equal(doc(f).querySelectorAll('#app select').length, 0); assert.equal((text(f).match(/Save & exit/g) || []).length, 0);
-    f.$('next').click(); assert.equal(f.run('session.step'), 0); assert.match(f.$('flowHint').textContent, /Explain your reasoning before continuing/);
-    input(f, 'answer', 'Is the problem margin or volume?'); f.$('next').click(); assert.equal(f.run('session.step'), 1);
-    assert.equal(f.$('back').textContent, '← Previous stage'); f.$('back').click(); assert.equal(f.run('session.step'), 0);
-    f.$('saveExit').click(); assert.equal(f.run('view'), 'home'); assert(doc(f).querySelector('[data-continue="case"]'));
+    assert.equal(doc(f).querySelectorAll('.live-room #lrDone.primary').length, 1); assert.equal(f.$('back'), null, 'no going back from the first stage'); assert.equal(f.$('lrBack'), null);
+    assert.equal(doc(f).querySelectorAll('#app select').length, 0); assert.equal((text(f).match(/Previous stage/g) || []).length, 0);
+    f.$('lrDone').click(); assert.equal(f.run('session.step'), 0); assert.match(f.$('lrStatus').textContent, /Explain your reasoning before continuing/);
+    input(f, 'lrAnswer', 'Is the problem margin or volume?'); f.$('lrDone').click(); assert.equal(f.run('session.step'), 1);
+    assert.equal(f.$('lrBack'), null, 'no previous-stage link once the case has moved on'); assert.equal(doc(f).querySelectorAll('.live-room a, .live-room button').length > 0, true);
+    f.run('home()'); assert.equal(f.run('view'), 'home'); assert(doc(f).querySelector('[data-continue="case"]'));
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
@@ -144,7 +145,7 @@ function fakeMic(f) {
 
 test('the microphone leads every answer screen and the screen is built to fit the window', () => {
   const f = fixture(); try {
-    f.$('behaviouralNav').click(); f.$('bhStart').click();
+    f.$('behaviouralNav').click(); learn(f); f.$('bhStart').click();
     const mic = f.$('bhMic'), box = f.$('bhAnswer');
     assert(mic.classList.contains('mic-hero'), 'the mic is the highlighted control');
     assert(mic.compareDocumentPosition(box) & f.w.Node.DOCUMENT_POSITION_FOLLOWING, 'the mic comes before the answer box');
@@ -159,38 +160,38 @@ test('while the mic is on, the words heard appear at once: finished words and wo
   const f = fixture(); try {
     const mic = fakeMic(f); f.$('behaviouralNav').click(); f.$('bhStart').click();
     const live = () => doc(f).querySelector('.live-caption');
-    assert.match(f.$('bhVoiceStatus').textContent, /Press the microphone/);
+    assert.match(f.$('lrStatus').textContent, /interviewer is speaking/, 'the live room starts with the interviewer speaking, then listens');
     assert(live().hidden, 'nothing is laid over the box before the mic is on');
-    f.$('bhMic').click();
+    f.$('lrMic').click();
     assert.equal(live().hidden, false); assert.match(live().textContent, /Listening… start speaking/);
-    assert.match(f.$('bhVoiceStatus').textContent, /^Listening/);
+    assert.match(f.$('lrStatus').textContent, /^Listening/);
     mic.hear(['I led the finance club'], 'and we doubled');
     assert.equal(live().querySelector('.interim').textContent.trim(), 'and we doubled', 'words still being recognised are marked');
     assert.equal(live().textContent, 'I led the finance club and we doubled');
-    assert.equal(f.$('bhAnswer').value, 'I led the finance club and we doubled', 'the box already holds everything heard');
+    assert.equal(f.$('lrAnswer').value, 'I led the finance club and we doubled', 'the box already holds everything heard');
     assert.equal(f.run('Behavioural.state().draft.text'), 'I led the finance club and we doubled', 'and it is saved as it comes');
     mic.hear(['I led the finance club', 'and we doubled the sponsors']);
     assert.equal(live().querySelector('.interim').textContent, '', 'recognised words stop being marked');
-    assert.equal(f.$('bhAnswer').value, 'I led the finance club and we doubled the sponsors');
-    f.$('bhMic').click();
-    assert(live().hidden, 'stopping hands the text back to the box to edit'); assert.equal(f.$('bhAnswer').readOnly, false);
-    assert.equal(f.$('bhAnswer').value, 'I led the finance club and we doubled the sponsors');
-    f.$('bhMic').click(); mic.hear(['then I presented it']);
-    assert.equal(f.$('bhAnswer').value, 'I led the finance club and we doubled the sponsors then I presented it', 'starting again adds to what was there');
+    assert.equal(f.$('lrAnswer').value, 'I led the finance club and we doubled the sponsors');
+    f.$('lrMic').click();
+    assert(live().hidden, 'stopping hands the text back to the box to edit'); assert.equal(f.$('lrAnswer').readOnly, false);
+    assert.equal(f.$('lrAnswer').value, 'I led the finance club and we doubled the sponsors');
+    f.$('lrMic').click(); mic.hear(['then I presented it']);
+    assert.equal(f.$('lrAnswer').value, 'I led the finance club and we doubled the sponsors then I presented it', 'starting again adds to what was there');
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
-test('the case interview puts the mic first too, beside the reference rather than under it', () => {
+test('the case interview puts the mic first too, in the dock under the conversation', () => {
   const f = fixture(); try {
     fakeMic(f); f.run("start('cement')");
-    const ref = doc(f).querySelector('.case-desk .case-ref'), ans = doc(f).querySelector('.case-desk .case-answer');
-    assert(ref && ans, 'two panes: reference and answer');
-    assert(ans.contains(f.$('mic')) && ans.contains(f.$('answer')) && !ref.contains(f.$('mic')));
-    assert(f.$('mic').classList.contains('mic-hero'));
+    const thread = f.$('lrThread'), dock = f.$('lrDock');
+    assert(thread && dock, 'two parts: the conversation and the dock');
+    assert(dock.contains(f.$('lrMic')) && dock.contains(f.$('lrAnswer')) && !thread.contains(f.$('lrMic')));
+    assert(f.$('lrMic').classList.contains('mic-hero'));
     f.run("session.step=2;persist();renderSession()");
-    assert(doc(f).querySelector('.case-answer #number'), 'the number goes with the answer, not the reading');
-    f.$('mic').click(); assert.equal(doc(f).querySelector('.live-caption').hidden, false);
+    assert(f.$('lrDock').querySelector('#lrNumber'), 'the number goes with the answer, in the dock');
+    f.$('lrMic').click(); assert.equal(doc(f).querySelector('.live-caption').hidden, false);
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });

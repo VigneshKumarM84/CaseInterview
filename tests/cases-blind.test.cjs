@@ -17,15 +17,15 @@ const precise = c => 'I would like the ' + c.exhibits[0].title + ' broken down b
 const done = id => ({ id, version: 3, step: 7, started: 1, finished: 2, uid: 'u-' + id, opened: [], answers: {}, probes: [] });
 const stored = f => ({ 'cr-session': f.w.localStorage.getItem('cr-session'), 'cr-history': f.w.localStorage.getItem('cr-history'), 'cr-case-blind': f.w.localStorage.getItem('cr-case-blind') });
 
-/* Types a precise request, then opens the first exhibit; the other stages get a plain answer. */
+/* Asks for the first exhibit with a precise request at stage 2; every stage gets a plain answer and, where needed, the right number or a path. */
 function stage(f, c, branch) {
   const step = f.run('session.step');
-  type(f, 'answer', 'Test reasoning');
-  if (step === 1) { if (f.$('dataRequest')) { type(f, 'dataRequest', precise(c)); f.$('dataAsk').click(); } doc(f).querySelector('[data-open]').click(); }
+  if (step === 1) { type(f, 'lrAnswer', precise(c)); f.$('lrAskData').click(); }
+  type(f, 'lrAnswer', 'Test reasoning');
   if (step === 3) doc(f).querySelector(`[data-path="${branch}"]`).click();
-  if ([2, 4, 5].includes(step)) type(f, 'number', String(f.run('richCalc().openEstimate?1500000:richCalc().answer')));
+  if ([2, 4, 5].includes(step)) type(f, 'lrNumber', String(f.run('richCalc().openEstimate?1500000:richCalc().answer')));
 }
-const next = f => f.$('next').click();
+const next = f => f.$('lrDone').click();
 
 test('CaseRequests: a precise request matches the exhibits that share its words, closest first', () => {
   const cement = byId('cement').exhibits;
@@ -132,7 +132,7 @@ test('#blindRandom starts a blind case that is not in the history; any case when
   const f = page({ storage: { 'cr-history': JSON.stringify(ids.filter(i => i !== left).map(done)) } }); try {
     f.run('casesPage()'); assert(f.$('blindRandom').textContent.includes('Give me a case I have not done'));
     f.$('blindRandom').click(); assert.equal(f.run('session.id'), left); assert.equal(f.run('session.blind'), true); assert.equal(f.run('session.version'), 3);
-    assert(!text(f).includes(byId(left).title)); assert.equal(f.w.document.querySelector('h2.section-title').textContent, 'Blind case');
+    assert(!text(f).includes(byId(left).title)); assert(f.w.document.querySelector('.lr-person').textContent.includes('Blind case'));
     // The track filter limits the pool: two product cases done, one left.
     f.run('session=null;persist();history=' + JSON.stringify(CASES.filter(c => c.track === 'product').slice(0, 2).map(c => done(c.id))) + ';casesPage()');
     doc(f).querySelector('[data-track-filter="product"]').click(); f.$('blindRandom').click();
@@ -153,12 +153,12 @@ test('a blind session never shows the title, company, summary, icon or stage nam
         const t = text(f), where = `${c.id} stage ${i + 1}`;
         for (const [what, bit] of [['title', c.title], ['summary', c.summary], ['company', c.company]]) assert(!t.includes(bit), `${where} shows the ${what}`);
         assert(!f.w.document.title.includes(c.title), 'browser title');
-        assert.equal(doc(f).querySelector('h2.section-title').textContent, 'Blind case', where);
-        assert(doc(f).querySelector('.badge').textContent.includes(`Stage ${i + 1} of 8`), where);
-        const side = [...doc(f).querySelectorAll('.sidebar .step')].map(e => e.textContent).join('|'), head = doc(f).querySelector('.flow-head-side .badge').textContent + doc(f).querySelector('h2.section-title').textContent;
-        names.forEach((n, k) => { assert(!side.includes(n) && !head.includes(n), `${where} shows stage name "${n}"`); assert(side.includes('Stage ' + (k + 1))); });
+        const head = doc(f).querySelector('.lr-head').textContent;
+        assert(doc(f).querySelector('.lr-person').textContent.includes('Blind case'), where); assert(head.includes(`Part ${i + 1} of 8`), where);
+        names.forEach(n => assert(!text(f).includes('Stage ' + n) && !head.includes(n), `${where} shows stage name "${n}"`));
+        assert.equal(doc(f).querySelectorAll('.sidebar .step').length, 0, 'no stage list in the room');
         // The "what you know so far" window gives the brief and what was asked, nothing that names the case.
-        f.$('review').click(); const m = f.$('modalContent').textContent;
+        f.$('lrFacts').click(); const m = f.$('modalContent').textContent;
         for (const bit of [c.title, c.summary, c.company, ...names.filter(n => n.length > 6 && !c.brief.includes(n) && !r.branches.some(b => b.title.includes(n)))]) assert(!m.includes(bit), `${where} modal shows "${bit}"`);
         assert(m.includes('What you know so far') && m.includes(c.brief)); f.$('closeModal').click();
         clean(f, where);
@@ -206,16 +206,16 @@ test('caseLabel names a session without giving a blind one away', () => {
 
 test('a blind session resumes blind after a reload; a stored session without the flag is guided; legacy sessions cannot be blind', () => {
   const f = page(); try {
-    f.run("start('pricing',true)"); type(f, 'answer', 'My structure'); next(f); assert.equal(f.run('session.step'), 1);
+    f.run("start('pricing',true)"); type(f, 'lrAnswer', 'My structure'); next(f); assert.equal(f.run('session.step'), 1);
     const keep = stored(f), g = page({ storage: keep }); try {
       assert.equal(g.run('session.blind'), true); assert.equal(g.run('session.step'), 1);
       g.run('casesPage()'); g.$('resume').click();
-      assert.equal(doc(g).querySelector('h2.section-title').textContent, 'Blind case'); assert(!text(g).includes(byId('pricing').title));
-      assert.equal(g.$('answer').value, '', 'stage 2 starts empty'); assert.deepEqual(g.errors, []);
+      assert(doc(g).querySelector('.lr-person').textContent.includes('Blind case')); assert(!text(g).includes(byId('pricing').title));
+      assert.equal(g.$('lrAnswer').value, '', 'stage 2 starts empty'); assert.deepEqual(g.errors, []);
     } finally { g.dom.window.close(); }
     const old = JSON.parse(keep['cr-session']); delete old.blind;
     const h = page({ storage: { 'cr-session': JSON.stringify(old) } }); try {
-      h.run('renderSession()'); assert.equal(doc(h).querySelector('h2.section-title').textContent, byId('pricing').title); assert.equal(h.run('session.blind'), undefined);
+      h.run('renderSession()'); assert(doc(h).querySelector('.lr-person').textContent.includes(byId('pricing').title)); assert.equal(h.run('session.blind'), undefined);
     } finally { h.dom.window.close(); }
     for (const bad of [{ version: 2, blind: true }, { version: 3, blind: 'yes' }, { version: 3, blind: 1 }]) {
       const s = { ...old, ...bad, step: 0, answers: {} }, k = page({ storage: { 'cr-session': JSON.stringify(s) } }); try {
@@ -226,86 +226,158 @@ test('a blind session resumes blind after a reload; a stored session without the
   } finally { f.dom.window.close(); }
 });
 
-test('the request box comes before the menu; a precise request lists the closest exhibits first, tagged, and opens nothing', () => {
+const thread = f => f.$('lrThread').textContent;
+const turns = f => JSON.parse(f.run('JSON.stringify(session.log)'));
+const tick = (f, minutes) => f.run(`session.activeMs=${Math.round(minutes * 60000)};session.runningSince=null;liveTick()`);
+const RICH_ALL = new Function(fs.readFileSync(path.join(__dirname, '..', 'content', 'cases.js'), 'utf8') + ';return RICH')();
+const RICH_CEMENT = RICH_ALL.cement.clarifications, RICH_BRANCH_EVIDENCE = RICH_ALL.cement.branches[0].evidence;
+
+test('a new case opens like a live interview: greeting, the brief, then the first question, read aloud once', () => {
   const f = page(); try {
-    const c = byId('cement'); f.run("start('cement')"); type(f, 'answer', 'Structure'); next(f);
-    assert.equal(f.run('session.step'), 1);
-    assert.match(doc(f).querySelector('label[for="dataRequest"]').textContent, /^Before you see what is available: what data do you want, and what would it tell you\?$/);
-    assert.equal(f.$('dataRequest').tagName, 'TEXTAREA'); assert.equal(f.$('dataAsk').textContent, 'Ask for it →'); assert(f.$('dataAsk').classList.contains('primary'));
-    assert.equal(f.$('dataSkip').textContent, 'I am not sure. Show me what is available'); assert.equal(f.$('dataReply').getAttribute('role'), 'status');
-    assert(text(f).includes('The app matches words in your request to the titles of what is available. It does not understand the request.'));
-    assert.equal(doc(f).querySelectorAll('[data-open]').length, 0, 'no menu yet');
-    for (const e of c.exhibits) assert(!text(f).includes(e.title), 'the box does not list ' + e.title);
-    // Next without a request says what to do.
-    type(f, 'answer', 'Structure'); next(f); assert.match(f.$('flowHint').textContent, /Ask for the data you want first/); assert.equal(f.run('session.step'), 1);
-    clean(f, 'request box');
-    type(f, 'dataRequest', 'Please break fuel and power costs down by year, to see which cost line moved');
-    f.$('dataAsk').click();
-    assert.equal(f.$('dataRequest'), null); const titles = [...doc(f).querySelectorAll('.exhibit h3')].map(e => e.textContent);
-    assert.equal(titles[0], 'Revenue & cost bridge'); assert.equal(titles.length, c.exhibits.length);
-    assert.deepEqual([...doc(f).querySelectorAll('.match-tag')].map(e => e.textContent), ['Closest to what you asked for']);
-    assert.equal(doc(f).querySelector('.exhibit.matched h3').textContent, 'Revenue & cost bridge');
-    assert.equal(f.run('session.opened.length'), 0, 'nothing is opened for the student');
-    assert.equal(f.$('dataNone'), null);
-    assert.deepEqual(JSON.parse(f.run('JSON.stringify(session.dataRequest)')), { attempts: [{ text: 'Please break fuel and power costs down by year, to see which cost line moved', broad: false, matched: ['economics'] }], skipped: false, revealed: true, draft: '' });
-    // Requesting still works as it did, and the modal menu keeps the order.
-    doc(f).querySelector('[data-open]').click(); assert.equal(f.run('session.opened.length'), 1); assert(text(f).includes('Request #1'));
-    f.$('review'); type(f, 'answer', 'Fuel'); next(f); f.$('moreEvidence').click(); assert.equal(doc(f).querySelector('#modal .exhibit h3').textContent, 'Revenue & cost bridge'); f.$('closeModal').click();
-    clean(f, 'menu'); assert.deepEqual(f.errors, []);
+    f.run("start('cement')");
+    const log = turns(f); assert.deepEqual(log.slice(0, 3).map(t => [t.from, t.kind]), [['them', 'greeting'], ['them', 'brief'], ['them', 'question']]);
+    assert(log[0].text.startsWith('Hi, I\'m Meera. We have about 40 minutes for a case.')); assert.equal(log[1].tag, 'The case'); assert.equal(log[1].text, byId('cement').brief);
+    assert(thread(f).includes('Part 1 of 8') === false, 'the step is in the header, not the thread'); assert(text(f).includes('Part 1 of 8'));
+    assert.equal(f.w.__spoken.length, 1, 'the new turns are read once'); assert(f.w.__spoken[0].includes(byId('cement').brief));
+    assert.equal(f.run('session.spokenTo'), 3); f.run('renderSession()'); assert.equal(f.w.__spoken.length, 1, 'a redraw with nothing new reads nothing');
+    assert.match(f.$('lrStatus').textContent, /Your turn/);
+    // The room is uncluttered: no stage list, no previous link, no follow-up or evidence rows, no caveats.
+    for (const bit of ['Previous stage', 'Review known facts', 'Request more evidence', 'Practise a follow-up', 'not scored', 'Opening every exhibit', 'This choice determines']) assert(!text(f).includes(bit), bit);
+    assert.equal(doc(f).querySelectorAll('.sidebar').length, 0); assert(f.$('lrFacts') && f.$('lrEnd') && f.$('lrAsk'));
+    assert.equal(f.$('lrAskData'), null, 'asking for data starts at stage 2'); assert.equal(f.$('lrHint'), null);
+    assert.equal(f.$('lrThink').textContent, 'Take 60 s to think'); assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
-test('a broad request gets one interviewer reply and one more try; the second attempt always moves on', () => {
+test('"Ask a clarifying question" answers from the case when the words match, and says so plainly when they do not', () => {
   const f = page(); try {
-    f.run("start('cement')"); type(f, 'answer', 'Structure'); next(f);
-    type(f, 'dataRequest', 'any data on costs?'); f.$('dataAsk').click();
-    assert(f.$('dataRequest'), 'the box stays'); assert(f.$('dataReply').textContent.includes('That is broad. Which data, cut how (by product, region, period or cost line), and what would it tell you?'));
-    assert.equal(doc(f).querySelectorAll('[data-open]').length, 0); assert.equal(f.$('dataRequest').value, 'any data on costs?', 'the words stay to be improved');
-    assert.equal(f.run('session.dataRequest.attempts.length'), 1); assert.equal(f.run('session.dataRequest.attempts[0].broad'), true); assert.equal(f.run('session.dataRequest.revealed'), false);
-    // The reply survives a reload.
-    const g = page({ storage: stored(f) }); try { g.run('renderSession()'); assert(g.$('dataReply').textContent.includes('That is broad.')); assert.equal(g.$('dataRequest').value, 'any data on costs?'); } finally { g.dom.window.close(); }
-    type(f, 'dataRequest', 'all the data'); f.$('dataAsk').click();
-    assert.equal(f.$('dataRequest'), null, 'the second attempt always moves on'); assert(doc(f).querySelectorAll('[data-open]').length > 0);
-    assert.equal(f.run('session.dataRequest.attempts.length'), 2); assert.equal(f.run('session.dataRequest.attempts[1].broad'), true);
-    assert.equal(f.run('session.dataRequest.attempts[0].matched.length>0'), true, 'the first try matched cost');
-    assert(f.$('dataNone') === null, 'costs from the first attempt still count as matches');
-    assert.equal(doc(f).querySelector('.exhibit h3').textContent, 'Revenue & cost bridge');
-    // An empty box asks for words instead of moving on.
-    f.run("session=null;start('cement')"); type(f, 'answer', 'Structure'); next(f); f.$('dataAsk').click();
-    assert(f.$('dataRequest')); assert.equal(f.run('session.dataRequest'), undefined); assert.match(f.$('flowHint').textContent, /Type what data you want/);
+    f.run("start('cement')");
+    f.$('lrAsk').click(); assert.match(f.$('lrStatus').textContent, /Say or type your question first/); assert.equal(f.run('session.log.length'), 3);
+    type(f, 'lrAnswer', 'What does success look like for the client?'); f.$('lrAsk').click();
+    const r = RICH_CEMENT; assert(thread(f).includes('What does success look like for the client?')); assert(thread(f).includes(r[0][1]));
+    assert.deepEqual([...f.run('session.clarified')], [0]); assert(f.run('session.events.some(e=>e.type==="clarification")'));
+    assert.equal(f.$('lrAnswer').value, '', 'the box is handed back empty'); assert.equal(f.run('session.answers.structure'), '');
+    assert(f.w.__spoken.at(-1).includes(r[0][1]), 'the reply is read aloud');
+    type(f, 'lrAnswer', 'Who is the chairman of the board?'); f.$('lrAsk').click();
+    assert(thread(f).includes("I don't have more on that. Make a sensible assumption, say it out loud, and carry on."));
+    assert.deepEqual([...f.run('session.clarified')], [0]); assert(doc(f).querySelectorAll('.lr-me .lr-tag').length >= 2);
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
-test('skipping shows the menu with no tags and records the skip; nothing matched says so plainly', () => {
+test('"Ask for data": a precise request opens the closest exhibit as a card; a broad one is asked to be sharper; a miss offers what exists', () => {
   const f = page(); try {
-    f.run("start('cement')"); type(f, 'answer', 'Structure'); next(f);
-    f.$('dataSkip').click(); assert.equal(f.$('dataRequest'), null); assert(doc(f).querySelectorAll('[data-open]').length > 0);
-    assert.equal(doc(f).querySelectorAll('.match-tag').length, 0); assert.equal(f.$('dataNone'), null);
-    assert.equal(f.run('session.dataRequest.skipped'), true); assert.equal(f.run('session.dataRequest.attempts.length'), 0);
-    f.run("session=null;start('cement')"); type(f, 'answer', 'Structure'); next(f);
-    type(f, 'dataRequest', 'I would like the weather forecast for the monsoon months in this region'); f.$('dataAsk').click();
-    assert.equal(f.$('dataNone').textContent, 'Nothing here matches those words. This is what the client can share.');
-    assert.equal(doc(f).querySelectorAll('.match-tag').length, 0); assert.deepEqual([...doc(f).querySelectorAll('.exhibit h3')].map(e => e.textContent), byId('cement').exhibits.map(e => e.title), 'catalogue order');
-    assert.equal(f.run('session.dataRequest.attempts[0].broad'), false); assert.deepEqual([...f.run('session.dataRequest.attempts[0].matched')], []);
-    clean(f, 'nothing matched'); assert.deepEqual(f.errors, []);
+    const c = byId('cement'); f.run("start('cement')"); type(f, 'lrAnswer', 'Structure'); next(f);
+    assert.equal(f.run('session.step'), 1); assert.equal(f.$('dataRequest'), null); assert.equal(doc(f).querySelectorAll('[data-open]').length, 0, 'nothing on offer yet');
+    for (const e of c.exhibits) assert(!text(f).includes(e.title), 'not listed: ' + e.title);
+    type(f, 'lrAnswer', 'My hypothesis is fuel'); next(f); assert.equal(f.run('session.step'), 1);
+    assert.equal(f.$('lrStatus').textContent, 'Ask me for the data you need first: say or type your request, then press “Ask for data”.');
+    type(f, 'lrAnswer', ''); f.$('lrAskData').click(); assert.match(f.$('lrStatus').textContent, /Say or type your request first/);
+    type(f, 'lrAnswer', 'any data on costs?'); f.$('lrAskData').click();
+    assert(thread(f).includes('That is broad. Which data, cut how (by product, region, period or cost line), and what would it tell you?')); assert.equal(f.run('session.opened.length'), 0);
+    assert.equal(f.run('session.dataRequest.revealed'), false); assert.equal(f.run('session.dataRequest.attempts[0].broad'), true);
+    type(f, 'lrAnswer', 'Please break fuel and power costs down by year, to see which cost line moved'); f.$('lrAskData').click();
+    assert(thread(f).includes("Here's what the client has on that.")); const card = doc(f).querySelector('.lr-card'); assert.equal(card.querySelector('b').textContent, 'Revenue & cost bridge'); assert(card.textContent.includes(c.exhibits[0].text));
+    assert.deepEqual([...f.run('session.opened')], ['economics']); assert.equal(f.$('lrAnswer').value, '');
+    assert(f.w.__spoken.at(-1).includes('Revenue & cost bridge'), 'the card is read aloud');
+    assert.deepEqual(JSON.parse(f.run('JSON.stringify(session.dataRequest)')), { attempts: [{ text: 'any data on costs?', broad: true, matched: ['economics'] }, { text: 'Please break fuel and power costs down by year, to see which cost line moved', broad: false, matched: ['economics'] }], skipped: false, revealed: true, draft: '' });
+    type(f, 'lrAnswer', 'Please break fuel and power costs down by year again'); f.$('lrAskData').click();
+    assert(thread(f).includes('You already have that: Revenue & cost bridge.')); assert.equal(f.run('session.opened.length'), 1);
+    type(f, 'lrAnswer', 'I would like the weather forecast for the monsoon months in this region'); f.$('lrAskData').click();
+    assert(thread(f).includes("I don't have that cut. What the client can share:")); const left = [...doc(f).querySelectorAll('.lr-opts [data-open]')].map(b => b.textContent);
+    assert.deepEqual(left, c.exhibits.slice(1).map(e => e.title)); doc(f).querySelector('.lr-opts [data-open]').click();
+    assert.deepEqual([...f.run('session.opened')], ['economics', 'operations']); assert(doc(f).querySelector('.lr-card b') && thread(f).includes(c.exhibits[1].text));
+    assert.equal(doc(f).querySelectorAll('.lr-opts [data-open]').length, c.exhibits.length - 2, 'the buttons list only what is still unopened');
+    assert(f.run('session.events.filter(e=>e.type==="data request").length') === 4);
+    clean(f, 'conversation'); assert.deepEqual(f.errors, []);
+    // Reload: the conversation comes back as it was and reads nothing again.
+    const g = page({ storage: stored(f) }); try { g.run('renderSession()'); assert.equal(g.$('lrThread').textContent, thread(f)); assert.equal((g.w.__spoken || []).length, 0); assert.deepEqual(g.errors, []); } finally { g.dom.window.close(); }
   } finally { f.dom.window.close(); }
 });
 
-test('once the menu has been shown it stays: reload, going forward and going back a stage', () => {
+test('a wrong number is pushed back once and accepted on the second try; a right number is acknowledged', () => {
   const f = page(); try {
-    f.run("start('cement')"); type(f, 'answer', 'Structure'); next(f);
-    type(f, 'dataRequest', 'Please break fuel and power costs down by year, to see which cost line moved'); type(f, 'dataRequest', f.$('dataRequest').value); f.$('dataAsk').click();
-    doc(f).querySelector('[data-open]').click(); type(f, 'answer', 'Fuel went up'); next(f); assert.equal(f.run('session.step'), 2);
-    f.$('back').click(); assert.equal(f.run('session.step'), 1); assert.equal(f.$('dataRequest'), null); assert(doc(f).querySelectorAll('.exhibit').length > 0);
-    assert.equal(doc(f).querySelector('.exhibit h3').textContent, 'Revenue & cost bridge'); assert(doc(f).querySelector('.match-tag'));
-    const g = page({ storage: stored(f) }); try {
-      g.run('renderSession()'); assert.equal(g.$('dataRequest'), null); assert(g.run('session.dataRequest.revealed')); assert(doc(g).querySelector('.match-tag'));
-      assert(text(g).includes('Please break fuel and power costs down by year')); assert.deepEqual(g.errors, []);
-    } finally { g.dom.window.close(); }
-    // A reload after a skip with nothing opened also keeps the menu.
-    f.run("session=null;start('cement')"); type(f, 'answer', 'Structure'); next(f); f.$('dataSkip').click();
-    const h = page({ storage: stored(f) }); try { h.run('renderSession()'); assert.equal(h.$('dataRequest'), null); assert(doc(h).querySelectorAll('[data-open]').length > 0); } finally { h.dom.window.close(); }
+    f.run("start('cement')"); for (let i = 0; i < 2; i++) { stage(f, byId('cement'), 'fuel'); next(f); }
+    assert.equal(f.run('session.step'), 2);
+    type(f, 'lrAnswer', 'My working'); type(f, 'lrNumber', '99'); next(f);
+    assert.equal(f.run('session.step'), 2, 'not advanced'); assert(thread(f).includes('Are you sure? Take another look at that number.')); assert.deepEqual([...f.run('session.pushedBack')], [2]);
+    assert(f.run('session.events.some(e=>e.type==="pushback")')); assert.equal(f.$('lrNumber').value, '99', 'the number is kept to be corrected'); assert.equal(f.$('lrAnswer').value, 'My working');
+    assert.equal([...doc(f).querySelectorAll('.lr-me')].filter(e => !e.querySelector('.lr-tag')).length, 3, 'the answer appears once in the thread');
+    // The revised attempt is a new turn after the push-back; the first attempt stays as it was said.
+    type(f, 'lrAnswer', 'Rechecked working'); type(f, 'lrNumber', '98');
+    next(f); assert.equal(f.run('session.step'), 3); assert(thread(f).includes("Let's move on. We'll come back to it in the debrief."));
+    const mine = [...doc(f).querySelectorAll('.lr-me')].filter(e => !e.querySelector('.lr-tag')).map(e => e.textContent);
+    const first = mine.findIndex(t => t.includes('My working') && t.includes('99')), second = mine.findIndex(t => t.includes('Rechecked working') && t.includes('98'));
+    assert(first >= 0 && second > first, 'both attempts are in the thread, in order');
+    assert(thread(f).indexOf('Are you sure?') < thread(f).indexOf('Rechecked working'), 'the push-back comes between them');
+    assert(f.run('transcript(session)').includes('98')); assert(!thread(f).includes("That's the number I get too."));
+    // A right number the first time.
+    f.run("session=null;start('cement')"); for (let i = 0; i < 3; i++) { stage(f, byId('cement'), 'fuel'); next(f); }
+    assert.equal(f.run('session.step'), 3); assert(thread(f).includes("That's the number I get too.")); assert(thread(f).includes('Number: 30'));
+    assert(!thread(f).includes('Are you sure?')); assert(thread(f).includes('Good. Let\'s put a number on it.'));
+    // Choosing a path: the interviewer answers with the evidence for it.
+    doc(f).querySelector('[data-path="fuel"]').click(); type(f, 'lrAnswer', 'Fuel is the bigger lever'); next(f);
+    assert.equal(f.run('session.step'), 4); assert(thread(f).includes('Fuel and procurement. Fine, here\'s what the client has on that.'));
+    assert.equal(doc(f).querySelectorAll('.lr-card').length > 0, true); assert(thread(f).includes(RICH_BRANCH_EVIDENCE));
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('time running out before the recommendation jumps there with a path chosen; the final window then ends the case', () => {
+  const f = page(); try {
+    f.run("start('cement')"); type(f, 'lrAnswer', 'Half an answer about the structure');
+    tick(f, 36); assert.equal(f.run('session.warned5'), true); assert(thread(f).includes('We have about five minutes left.')); assert.equal(f.run('session.step'), 0);
+    assert.equal(f.$('lrAnswer').value, 'Half an answer about the structure', 'typed words are kept');
+    assert.match(f.$('lrClock').textContent, /^[0-4]:\d\d left$/); tick(f, 38.5); assert(f.$('lrClock').classList.contains('low'), 'amber with two minutes left'); assert.equal(doc(f).querySelectorAll('.lr-aside').length, 1, 'the five-minute line comes once');
+    tick(f, 40.02);
+    assert.equal(f.run('session.step'), 6); assert.equal(f.run('session.overtime'), true); assert.equal(f.run('session.branch'), 'fuel');
+    assert(f.run('session.events.some(e=>e.type==="path"&&e.detail==="auto")'));
+    assert(thread(f).includes("We're short on time. Let's go straight to your recommendation.")); assert(thread(f).includes('Half an answer about the structure'));
+    assert(f.$('lrClock').classList.contains('out')); assert.equal(f.run('view'), 'session');
+    tick(f, 41); assert.equal(f.run('session.step'), 6); assert.equal(f.run('view'), 'session', 'the three-minute window is still open');
+    type(f, 'lrAnswer', 'Recommend the fuel route'); tick(f, 43.1);
+    assert.equal(f.run('view'), 'report'); assert.equal(f.run('history[0].timeUp'), true); assert.equal(f.run('session'), null);
+    assert(text(f).includes('The interviewer stopped the case when time ran out.')); assert(text(f).includes('You went to your recommendation early because time was short.'));
+    assert(!text(f).includes('No overall interview score')); assert(!text(f).includes('One defensible approach'));
+    assert.equal(doc(f).querySelectorAll('.lr-how-link').length, 1); assert(doc(f).querySelector('details[open] summary').textContent === 'Compare with reference reasoning' || [...doc(f).querySelectorAll('details')].some(d => d.open && d.textContent.startsWith('Compare with reference reasoning')));
+    assert(text(f).includes('Not reached')); assert(text(f).includes('No response')); clean(f, 'report after a time-out');
+    assert(f.run('reportText(report)').includes('The interviewer stopped the case when time ran out.')); clean({ run: f.run, $: () => ({ textContent: f.run('reportText(report)') }) }, 'download');
+    assert(f.run('aiPacket(report)').length > 100); assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('"End interview" asks first, then goes to the debrief with what was answered; a case ended at the start still reports cleanly', () => {
+  const f = page(); try {
+    f.run("start('cement')"); type(f, 'lrAnswer', 'Only this'); let asked = '';
+    f.w.confirm = m => { asked = m; return false; }; f.$('lrEnd').click(); assert.equal(asked, 'End the case now? You go straight to the debrief on what you have answered.'); assert.equal(f.run('view'), 'session');
+    f.w.confirm = () => true; f.$('lrEnd').click();
+    assert.equal(f.run('view'), 'report'); assert.equal(f.run('history[0].endedEarly'), true); assert(text(f).includes('You ended the case early.')); assert(!text(f).includes('stopped the case when time ran out'));
+    clean(f, 'early report'); assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('a version 3 session saved without a conversation log gets one from its answers and renders without errors', () => {
+  const f = page(); try {
+    const base = { id: 'cement', version: 3, step: 4, branch: 'fuel', started: Date.now(), opened: ['economics', 'ghost'], answers: { structure: 'S', diagnosis: 'D', working: 'W', number: '30', pathReason: 'P' }, probes: [], hints: [], clarified: [], events: [] };
+    f.run(`session=${JSON.stringify(base)};renderSession()`);
+    const t = thread(f); assert(t.includes(byId('cement').brief)); assert(t.includes('Revenue & cost bridge')); assert(t.includes('Number: 30')); assert(t.includes(RICH_BRANCH_EVIDENCE));
+    assert.equal(f.w.__spoken ? f.w.__spoken.length : 0, 0, 'a restored conversation is not read again'); assert.match(f.$('lrStatus').textContent, /Your turn/);
+    for (const partial of [{ step: 7, answers: {} }, { step: 3, branch: undefined, answers: { structure: 'S' } }, { step: 5, opened: [], answers: { deepNumber: 'x' } }, { step: 2, log: [null, 5, { from: 'x' }, { from: 'me', kind: 'answer', ref: 99 }] }]) {
+      f.run(`session=${JSON.stringify({ ...base, ...partial })};cleanLog(session);renderSession()`); assert(f.$('lrDock'), JSON.stringify(partial)); clean(f, 'partial');
+    }
+    // Stored on disk the same way, then loaded.
+    const g = page({ storage: { 'cr-session': JSON.stringify(base) } }); try { g.run('renderSession()'); assert(g.$('lrThread').textContent.includes('Number: 30')); assert.deepEqual(g.errors, []); } finally { g.dom.window.close(); }
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('hints and thinking time: the hint is a turn from the interviewer, thinking time is offered once per stage', () => {
+  const f = page(); try {
+    f.run("start('cement')"); for (let i = 0; i < 2; i++) { stage(f, byId('cement'), 'fuel'); next(f); }
+    assert.equal(f.$('lrThink').textContent, 'Take 60 s to think'); f.$('lrThink').click(); assert.deepEqual([...f.run('session.thought')], [2]); assert.equal(f.$('lrThink'), null); assert(f.$('lrReady'));
+    f.$('lrReady').click(); f.run('renderSession()'); assert.equal(f.$('lrThink'), null, 'once per stage');
+    f.$('lrHint').click(); assert(thread(f).includes(byId('cement').calc.hint)); assert.equal(f.run('session.hint'), true); assert.deepEqual([...f.run('session.hints')], [2]);
+    f.$('lrHint').click(); assert.equal(doc(f).querySelectorAll('.lr-them').length, f.run('session.log.filter(t=>t.from==="them").length'), 'no second copy');
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
@@ -313,59 +385,60 @@ test('once the menu has been shown it stays: reload, going forward and going bac
 test('the request and its outcome appear in the report, the download and the AI package', () => {
   const f = page(); try {
     const c = byId('cement'); f.run("start('cement')");
-    for (let i = 0; i < 8; i++) { if (i === 1) { type(f, 'answer', 'Reasoning'); type(f, 'dataRequest', 'any data on costs?'); f.$('dataAsk').click(); type(f, 'dataRequest', 'Please break fuel and power costs down by year, to see which cost line moved'); f.$('dataAsk').click(); doc(f).querySelector('[data-open="operations"]').click(); } stage(f, c, 'fuel'); next(f); }
+    for (let i = 0; i < 8; i++) { if (i === 1) { type(f, 'lrAnswer', 'any data on costs?'); f.$('lrAskData').click(); type(f, 'lrAnswer', 'Please break fuel and power costs down by year, to see which cost line moved'); f.$('lrAskData').click(); doc(f).querySelector('[data-open="operations"]') && doc(f).querySelector('[data-open="operations"]').click(); type(f, 'lrAnswer', 'I want customer economics'); f.$('lrAskData').click(); } stage(f, c, 'fuel'); next(f); }
     assert.equal(f.run('view'), 'report'); const sec = f.$('dataRequestReport'); assert(sec, 'report section');
-    assert(sec.textContent.includes('Your data request') || sec.textContent.includes('YOUR DATA REQUEST'));
     assert(sec.textContent.includes('any data on costs?') && sec.textContent.includes('Please break fuel and power costs'));
     assert(sec.textContent.includes('the interviewer called it broad')); assert(sec.textContent.includes('Matched: Revenue & cost bridge'));
-    assert(sec.textContent.includes('Actually opened, in order: Plant performance'), 'what was opened is shown against what matched');
+    assert(sec.textContent.includes('Actually opened, in order: Revenue & cost bridge'), 'what was opened is shown against what matched');
     assert(sec.textContent.includes('Did your request name the cut you wanted and what it would tell you?'));
-    assert(sec.textContent.includes('does not understand the request'));
-    const dl = f.run('reportText(report)'); for (const bit of ['YOUR DATA REQUEST', 'Request 1 (the interviewer called it broad): any data on costs?', 'Matched: Revenue & cost bridge', 'Actually opened, in order: Plant performance', 'Self-check question: Did your request name the cut you wanted and what it would tell you?']) assert(dl.includes(bit), 'download: ' + bit);
-    const pk = f.run('aiPacket(report)'); for (const bit of ['CANDIDATE DATA REQUEST', 'any data on costs?', 'Matched: Revenue & cost bridge', 'Actually opened, in order: Plant performance', 'did not understand the request']) assert(pk.includes(bit), 'package: ' + bit);
+    assert(!sec.textContent.includes('does not understand the request'), 'the caveat lives in "How feedback works"');
+    const dl = f.run('reportText(report)'); for (const bit of ['YOUR DATA REQUEST', 'Request 1 (the interviewer called it broad): any data on costs?', 'Matched: Revenue & cost bridge', 'Actually opened, in order: Revenue & cost bridge', 'Self-check question: Did your request name the cut you wanted and what it would tell you?']) assert(dl.includes(bit), 'download: ' + bit);
+    const pk = f.run('aiPacket(report)'); for (const bit of ['CANDIDATE DATA REQUEST', 'any data on costs?', 'Matched: Revenue & cost bridge', 'did not understand the request']) assert(pk.includes(bit), 'package: ' + bit);
     f.run('showReport(history[0])'); clean(f, 'report');
-    // A skipped request is reported as a skip; a session without any request has no section.
-    f.run("session=null;start('cement')"); for (let i = 0; i < 8; i++) { if (i === 1) { type(f, 'answer', 'R'); f.$('dataSkip').click(); } stage(f, c, 'fuel'); next(f); if (i === 1 && f.run('session.step') !== 2) doc(f).querySelector('[data-open]'); }
-    assert.equal(f.run('view'), 'report'); assert(f.$('dataRequestReport').textContent.includes('without a further request')); assert(f.run('reportText(report)').includes('chose to see what was available'));
+    // A session without any request has no section.
     f.run("history[0].dataRequest=undefined;showReport(history[0])"); assert.equal(f.$('dataRequestReport'), null); assert(!f.run('reportText(history[0])').includes('YOUR DATA REQUEST'));
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
-test('legacy and older sessions that already opened an exhibit go straight to the menu', () => {
+test('legacy and older sessions: the exhibit menu stays for version 2, and damaged stored requests are cleaned on load', () => {
   const f = page(); try {
     f.run("session={id:'cement',version:2,step:1,started:Date.now(),opened:[],answers:{},probes:[]};renderSession()");
-    assert.equal(f.$('dataRequest'), null); assert(doc(f).querySelectorAll('[data-open]').length > 0); assert.doesNotMatch(text(f), /Closest to what you asked/);
-    f.run("session={id:'cement',version:3,step:1,started:Date.now(),opened:['economics'],answers:{},probes:[],hints:[],clarified:[],events:[]};renderSession()");
-    assert.equal(f.$('dataRequest'), null); assert(doc(f).querySelectorAll('[data-open]').length > 0); assert(text(f).includes('Request #1')); assert.equal(doc(f).querySelectorAll('.match-tag').length, 0);
-    // A stored version-3 session on that stage with nothing opened and no request sees the box.
-    f.run("session={id:'cement',version:3,step:1,started:Date.now(),opened:[],answers:{},probes:[],hints:[],clarified:[],events:[]};renderSession()"); assert(f.$('dataRequest'));
-    // Damaged stored requests are cleaned on load.
+    assert.equal(f.$('dataRequest'), null); assert.equal(f.$('lrDock'), null); assert(doc(f).querySelectorAll('[data-open]').length > 0); assert.doesNotMatch(text(f), /Closest to what you asked/);
     const bad = { id: 'cement', version: 3, step: 1, started: 1, opened: [], answers: {}, probes: [], dataRequest: { attempts: [{ text: 'fuel costs by year please now', broad: 'maybe', matched: ['economics', 'nope', 7] }, { text: '' }, 5, null, { text: 'a' }, { text: 'b' }], skipped: 'yes', revealed: 'x', draft: 9 } };
     const g = page({ storage: { 'cr-session': JSON.stringify(bad) } }); try {
       assert.deepEqual(JSON.parse(g.run('JSON.stringify(session.dataRequest)')), { attempts: [{ text: 'fuel costs by year please now', broad: false, matched: ['economics'] }, { text: 'a', broad: false, matched: [] }], skipped: false, revealed: true, draft: '' });
-      g.run('renderSession()'); assert.equal(g.$('dataRequest'), null); assert.deepEqual(g.errors, []);
+      g.run('renderSession()'); assert(g.$('lrDock')); assert.deepEqual(g.errors, []);
     } finally { g.dom.window.close(); }
     const v2 = page({ storage: { 'cr-session': JSON.stringify({ ...bad, version: 2 }) } }); try { assert.equal(v2.run('session.dataRequest'), undefined); } finally { v2.dom.window.close(); }
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
-test('without the request module loaded the menu is shown straight away', () => {
+test('without the request module the interviewer offers what the client has', () => {
   const f = fixture(); try {
-    f.run('delete window.CaseRequests'); f.run("start('cement')"); type(f, 'answer', 'Structure'); next(f);
-    assert.equal(f.$('dataRequest'), null); assert(doc(f).querySelectorAll('[data-open]').length > 0); assert.deepEqual(f.errors, []);
+    f.run('delete window.CaseRequests'); f.run("start('cement')"); type(f, 'lrAnswer', 'Structure'); next(f);
+    type(f, 'lrAnswer', 'fuel costs by year'); f.$('lrAskData').click();
+    assert(thread(f).includes("I don't have that cut.")); assert.equal(doc(f).querySelectorAll('.lr-opts [data-open]').length, byId('cement').exhibits.length); assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 
-test('the optional AI panels sit beside the request box, and the box does not call the server', async () => {
+test('the optional AI panels sit above the dock, and asking for data does not call the server', async () => {
   const f = page(); try {
     let calls = 0; f.w.fetch = () => { calls++; throw Error('Unexpected request'); };
     f.$('aiSettings').click(); f.$('aiModel').value = 'test-model'; f.$('aiKey').value = 'test-key-not-a-real-key'; f.$('aiConsent').checked = true; f.$('aiSave').click();
-    f.run("start('cement')"); type(f, 'answer', 'Structure'); next(f);
-    assert(f.$('dataRequest') && f.$('naturalQuestion') && f.$('askInformation'), 'both are on the screen');
-    type(f, 'answer', 'Fuel'); type(f, 'dataRequest', 'any data on costs?'); f.$('dataAsk').click(); type(f, 'dataRequest', 'all the data'); f.$('dataAsk').click();
-    assert.equal(calls, 0); assert(f.$('naturalQuestion')); assert.equal(f.$('answer').value, 'Fuel'); assert.deepEqual(f.errors, []);
+    f.run("start('cement')"); type(f, 'lrAnswer', 'Structure'); next(f);
+    assert(f.$('liveCoach') && f.$('naturalQuestion') && f.$('askInformation'), 'the AI panel is on the screen'); assert.equal(f.$('liveCoach').nextElementSibling, f.$('lrDock'), 'immediately above the dock');
+    type(f, 'lrAnswer', 'any data on costs?'); f.$('lrAskData').click(); type(f, 'lrAnswer', 'all the data'); f.$('lrAskData').click();
+    assert.equal(calls, 0); assert(f.$('naturalQuestion')); assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('the case library has one "How feedback works" link, which opens the case section', () => {
+  const f = page(); try {
+    f.run('casesPage()'); const links = doc(f).querySelectorAll('#library .lr-how-link'); assert.equal(links.length, 1); assert(f.$('library').querySelector('.row').contains(links[0]));
+    links[0].click(); assert(f.$('modal').open); assert(f.$('modalContent').textContent.includes('Case interview feedback')); assert(f.$('how-case').open);
+    assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
 

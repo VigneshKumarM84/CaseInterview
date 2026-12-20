@@ -10,10 +10,10 @@ test('silent mode stops the interviewer speaking on interview-conditions and def
     assert.equal(f.$('silentToggle').getAttribute('aria-pressed'), 'true'); assert.match(f.$('silentToggle').textContent, /Silent/);
     assert.equal(JSON.parse(f.w.localStorage.getItem('cr-voice')).silent, true, 'remembered');
     f.run("Behavioural.open()"); f.$('app').querySelector('[name=bhStyle][value=interview]').click(); f.$('bhStart').click();
-    assert(f.$('bhPrompt').textContent.length > 10, 'the question is still on screen');
+    const now = f.$('app').querySelector('.lr-them.lr-now');
+    assert(now && now.textContent.length > 10, 'the question is still on screen, in the conversation');
     assert.equal(spoken(f).length, 0, 'the interviewer does not speak the question');
-    assert.equal(f.$('speak').disabled, true, 'Listen is off while silent');
-    f.$('speak').click(); assert.equal(spoken(f).length, 0);
+    assert.match(f.$('lrStatus').textContent, /Your turn/, 'the turn passes to the student without speaking');
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });

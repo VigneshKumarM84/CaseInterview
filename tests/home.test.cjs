@@ -38,7 +38,7 @@ test('each round tile opens that round in one click', () => {
 
 test('"Continue where you left off" lists unfinished work and goes straight back to it', () => {
   const f = fixture(); try {
-    f.run("start('cement')"); f.$('answer').value = 'Half-written answer'; f.$('answer').dispatchEvent(new f.w.Event('input'));
+    f.run("start('cement')"); f.$('lrAnswer').value = 'Half-written answer'; f.$('lrAnswer').dispatchEvent(new f.w.Event('input'));
     f.run("NextRoundTool.go('apt-mock-short')");
     f.run('NextRoundTool.open()'); const r = doc(f).querySelector('[name=nrRound][value=hr]'); r.checked = true; r.dispatchEvent(new f.w.Event('change', { bubbles: true }));
     f.$('homeNav').click();
@@ -46,7 +46,7 @@ test('"Continue where you left off" lists unfinished work and goes straight back
     assert.deepEqual(items, ['case', 'aptitude', 'plan']); assert.equal(doc(f).querySelector('.home-how'), null);
     assert.match(doc(f).querySelector('[data-continue=case]').textContent, /The disappearing margin.*Stage 1 of 8/s);
     assert.match(doc(f).querySelector('[data-continue=aptitude]').textContent, /Timed mock test.*Question 1 of 15/s);
-    doc(f).querySelector('[data-continue=case]').click(); assert.equal(f.run('view'), 'session'); assert.equal(f.$('answer').value, 'Half-written answer');
+    doc(f).querySelector('[data-continue=case]').click(); assert.equal(f.run('view'), 'session'); assert.equal(f.$('lrAnswer').value, 'Half-written answer');
     f.$('homeNav').click(); doc(f).querySelector('[data-continue=plan]').click(); assert.equal(f.run('view'), 'next-round');
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
