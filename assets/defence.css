@@ -2,9 +2,9 @@
    .bh-honest-box, .bh-heard) and resume.css (.rc-checks, .rc-mark). Only what those do not already cover. */
 .df-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;margin:18px 0 22px}
 .df-panel{margin:0;min-width:0}
-.df-panel h2,.df-past h2,.df-rewrite h2,.df-story h2{font:600 20px Manrope,sans-serif;margin:0 0 12px}
+.df-panel h2,.df-past h2,.df-rewrite h2,.df-story h2{font:500 20px var(--f-serif);margin:0 0 12px}
 .df-panel label{display:block;font-weight:600;font-size:13px;margin:12px 0 6px}
-.df-panel textarea,.df-panel input,.df-panel select,.df-rewrite textarea{display:block;width:100%;max-width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;line-height:1.5}
+.df-panel textarea,.df-panel input,.df-panel select,.df-rewrite textarea{display:block;width:100%;max-width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:#fff;line-height:1.5}
 .df-panel textarea,.df-rewrite textarea{resize:vertical;min-height:84px}
 .df-panel select{text-overflow:ellipsis}
 .df-hint{text-align:left;margin:10px 0 0;flex:none}
@@ -31,10 +31,10 @@
 .df-ai-note{margin:0 0 14px}
 .df-ai-note .wu-link{margin-left:6px}
 .df-ai{margin:18px 0}
-.df-ai h2{font:600 20px Manrope,sans-serif;margin:0 0 12px}
+.df-ai h2{font:500 20px var(--f-serif);margin:0 0 12px}
 .df-ai[hidden]{display:none}
 .df-ai p,.df-ai li{overflow-wrap:anywhere}
 .df-ai-list{padding-left:20px;line-height:1.6}
-.df-ai-tag{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#5a6472);margin-right:4px}
-.df-ai-line{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px}
-.df-ai-warn{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#fbefd5;border:1px solid #e3c27a;font-size:12px;line-height:1.5;color:#6a4000}
+.df-ai-tag{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,var(--muted));margin-right:4px}
+.df-ai-line{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:var(--r)}
+.df-ai-warn{margin:8px 0 0;padding:8px 10px;border-radius:var(--r);background:var(--warn-soft);border:1px solid var(--warn-line);font-size:12px;line-height:1.5;color:var(--warn)}
