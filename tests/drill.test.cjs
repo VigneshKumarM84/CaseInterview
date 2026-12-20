@@ -123,9 +123,9 @@ test('listening practice hides the written question and reads it aloud once',()=
 }finally{f.dom.window.close()}});
 
 test('drill and case sessions do not interfere with each other',()=>{const f=fixture();try{
-  f.run("start('cement')");f.$('answer').value='Keep my case answer';f.$('answer').dispatchEvent(new f.w.Event('input'));
+  f.run("start('cement')");f.$('lrAnswer').value='Keep my case answer';f.$('lrAnswer').dispatchEvent(new f.w.Event('input'));
   f.$('casesNav').click();f.$('caseTool-drill').click();f.$('drillStart').click();answer(f,true);f.$('homeNav').click();
-  const cont=f.w.document.querySelector('[data-continue="case"]');assert(cont,'the case session is listed under Continue');cont.click();assert.equal(f.$('answer').value,'Keep my case answer');
+  const cont=f.w.document.querySelector('[data-continue="case"]');assert(cont,'the case session is listed under Continue');cont.click();assert.equal(f.$('lrAnswer').value,'Keep my case answer');
   assert.equal(f.run('history.length'),0,'drill rounds are not case sessions');assert(f.run('CaseDrill.state().run'),'the drill round is kept');assert.deepEqual(f.errors,[]);
 }finally{f.dom.window.close()}});
 

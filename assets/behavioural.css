@@ -159,3 +159,8 @@
 .bh-ai-badge{display:inline-block;padding:1px 8px;border-radius:var(--r);font-size:12px;font-weight:600;background:var(--sunk)}
 .bh-ai-shown{border-left-color:var(--accent)}.bh-ai-partly{border-left-color:var(--warn)}.bh-ai-not-shown{border-left-color:var(--bad)}
 .bh-ai-stale{padding:8px 12px;border-radius:var(--r);background:var(--warn-soft);border:1px solid var(--warn-line)}
+.bh-strong{max-width:860px;margin:18px 0 0}
+.bh-strong h2{margin:0 0 6px}
+.bh-debrief>li.bh-weak{border-color:var(--amber,#c98a12);box-shadow:0 0 0 1px var(--amber,#c98a12) inset}
+.bh-timeup{font-weight:600}
+.bh-setup .bh-input{width:100%;max-width:520px}

@@ -77,9 +77,9 @@ test('analyse: time against target, pace only when dictated, and story coverage 
 
 /* ---------- In the page ---------- */
 test('a full attempt: pick a competency, hear the question, answer, tag STAR, self-review, download and delete',()=>{const f=fixture();try{
-  f.$('behaviouralNav').click();assert.equal(f.w.location.hash,'#behavioural');assert.equal(f.run('view'),'behavioural');assert(text(f).includes('heuristics, not a score'));
+  f.$('behaviouralNav').click();assert.equal(f.w.location.hash,'#behavioural');assert.equal(f.run('view'),'behavioural');assert(!text(f).includes('heuristics, not a score'),'the disclaimer lives in How feedback works');assert(f.w.document.querySelector('.lr-how-link'));
   q(f,'input[name=bhMode][value=failure]').click();q(f,'input[name=bhMode][value=failure]').dispatchEvent(new f.w.Event('change'));f.$('bhAloud').click();f.$('bhAloud').dispatchEvent(new f.w.Event('change'));
-  f.$('bhStart').click();const d=f.run('Behavioural.state().draft');assert.equal(d.competency,'failure');assert.equal(d.mode,'failure');
+  learn(f);f.$('bhStart').click();const d=f.run('Behavioural.state().draft');assert.equal(d.competency,'failure');assert.equal(d.mode,'failure');
   assert.equal(f.$('bhPrompt').textContent,B.findQuestion(d.qid).text);assert.deepEqual(f.w.__spoken,[B.findQuestion(d.qid).text],'read aloud automatically');
   f.$('speak').click();assert.equal(f.w.__spoken.length,2,'read-aloud button reuses speak()');
   assert.equal(f.$('bhTimerBtn').textContent,'Start timer');assert(f.$('bhMic').disabled,'no recogniser in this browser');assert.match(f.$('bhVoiceStatus').textContent,/unavailable/);
@@ -119,7 +119,7 @@ test('dictation fills the answer through the shared helper, and case dictation s
   f.$('bhMic').click();assert(sr.made[0].aborted);assert.equal(f.$('bhMic').textContent,'🎙 Speak your answer');assert.equal(f.$('bhAnswer').readOnly,false);assert.match(f.$('bhVoiceStatus').textContent,/Stopped/);
   f.$('bhFinish').click();assert.equal(f.run('Behavioural.state().attempts[0].voice'),true);
   // The case session uses the same helper.
-  f.run("start('cement')");f.$('mic').click();sr.say('Profit fell');assert.equal(f.run('session.answers.structure'),'Profit fell');f.$('speak').click();assert.equal(f.$('mic').textContent,'🎙 Speak your answer','reading aloud stops dictation');
+  f.run("start('cement')");f.$('lrMic').click();sr.say('Profit fell');assert.equal(f.run('session.answers.structure'),'Profit fell');f.run("speak('Next question')");assert.equal(f.$('lrMic').textContent,'🎙 Speak your answer','reading aloud stops dictation');
   assert.deepEqual(f.errors,[]);
 }finally{f.dom.window.close()}});
 
@@ -178,9 +178,9 @@ test('an unfinished answer resumes after reload with its time; corrupt storage i
 }finally{f.dom.window.close();g?.dom.window.close();h?.dom.window.close()}});
 
 test('does not interfere with case sessions, the maths drill or peer interviews',()=>{const f=fixture();try{
-  f.run("start('cement')");input(f,f.$('answer'),'Case answer');f.run("CaseDrill.open()");f.$('drillStart').click();f.run("PeerMock.start('market')");
+  f.run("start('cement')");input(f,f.$('lrAnswer'),'Case answer');f.run("CaseDrill.open()");f.$('drillStart').click();f.run("PeerMock.start('market')");
   const before={session:f.run('JSON.stringify(session)'),drill:f.run('JSON.stringify(CaseDrill.state().run)'),peer:f.run('JSON.stringify(PeerMock.state().run)')};
-  f.$('behaviouralNav').click();f.$('bhStart').click();input(f,f.$('bhAnswer'),'I did it and we won by 10%.');f.$('bhFinish').click();
+  f.$('behaviouralNav').click();learn(f);f.$('bhStart').click();input(f,f.$('bhAnswer'),'I did it and we won by 10%.');f.$('bhFinish').click();
   f.run('Behavioural.stories()');f.$('bhNewStory').click();input(f,f.$('bhTitle'),'Story');f.run("Behavioural.sheet('all')");
   assert.equal(f.run('JSON.stringify(session)'),before.session);assert.equal(f.run('JSON.stringify(CaseDrill.state().run)'),before.drill);assert.equal(f.run('JSON.stringify(PeerMock.state().run)'),before.peer);
   assert.equal(f.run('history.length'),0,'behavioural answers are not case sessions');assert.equal(f.run('CaseDrill.state().runs.length'),0);assert.equal(f.run('PeerMock.state().past.length'),0);
@@ -195,10 +195,12 @@ test('does not interfere with case sessions, the maths drill or peer interviews'
 /* ---------- Optional AI: follow-ups under interview conditions, and feedback on one answer ---------- */
 const {settle}=require('./dom.cjs');
 function mockAi(f,{on=true,reply}={}){const calls=[];f.w.AIClient={enabled:()=>on,openSettings(){f.w.__settings=(f.w.__settings||0)+1},cancel(){},request:async(action,session,fields)=>{calls.push({action,session,fields:JSON.parse(JSON.stringify(fields))});return reply(action,fields,calls.length)}};return calls}
-const strictAnswer=async(f,t)=>{input(f,f.$('bhAnswer'),t);f.$('bhFinish').click();await settle()};
+const strictAnswer=async(f,t)=>{input(f,f.$('lrAnswer'),t);f.$('lrDone').click();await settle()};
+const lastPrompt=f=>[...f.w.document.querySelectorAll('#lrThread .lr-them .lr-bubble p')].at(-1)?.textContent;
+const learn=f=>{const r=f.w.document.querySelector('input[name=bhStyle][value=practice]');r.click();r.dispatchEvent(new f.w.Event('change'))};
 const FB={summary:'A clear story.',points:[{point:'Own role',verdict:'shown',quote:'I listed forty businesses',tentative:false,tip:''},{point:'Result',verdict:'partly',quote:'',tentative:true,tip:'Give a number.'}],improvements:['Open with the result.']};
 
-test('AI follow-ups: no key leaves interview conditions unchanged and sends nothing',async()=>{const f=fixture();try{
+test('AI follow-ups: no key leaves the mock interview unchanged and sends nothing',async()=>{const f=fixture();try{
   const calls=mockAi(f,{on:false,reply:()=>assert.fail('no request')});
   f.run("Behavioural.startSet('mixed',3,{strict:true})");await strictAnswer(f,STORY_ANSWER);
   assert.equal(calls.length,0);assert(f.run('Behavioural.state().set.plan.length')>0);assert(f.run('Behavioural.state().set.plan').every(p=>!p.ai));
@@ -208,13 +210,13 @@ test('AI follow-ups: no key leaves interview conditions unchanged and sends noth
 test('AI follow-ups: two are asked, the second sees the first, an empty question ends them, and they survive reload',async()=>{const f=fixture(),g=fixture();let h;try{
   const calls=mockAi(f,{reply:(a,fl,n)=>({result:n===1?{question:'What exactly did you say to the sponsor?',why:'The pitch itself is missing.'}:n===2?{question:'How do you know it worked?',why:'No evidence of the result.'}:{question:'',why:''},provider:'p',model:'m'})});
   f.run("Behavioural.startSet('mixed',2,{strict:true})");
-  input(f,f.$('bhAnswer'),STORY_ANSWER);f.$('bhFinish').click();assert.equal(f.$('bhFinish').disabled,true);assert.match(f.$('flowHint').textContent,/The interviewer is thinking…/);f.$('bhFinish').click();
+  input(f,f.$('lrAnswer'),STORY_ANSWER);f.$('lrDone').click();assert.equal(f.$('lrDone').disabled,true);assert.match(f.$('lrStatus').textContent,/The interviewer is thinking…/);f.$('lrDone').click();
   await settle();
   assert.equal(calls.length,1);assert.equal(calls[0].action,'behavioural-followup');assert.deepEqual(calls[0].fields.followUps,[]);assert.equal(calls[0].fields.answer,STORY_ANSWER);
-  assert.equal(f.$('bhPrompt').textContent,'What exactly did you say to the sponsor?');
+  assert.equal(lastPrompt(f),'What exactly did you say to the sponsor?');
   await strictAnswer(f,'I said stall space would reach students.');
   assert.equal(calls.length,2);assert.deepEqual(calls[1].fields.followUps,[{question:'What exactly did you say to the sponsor?',answer:'I said stall space would reach students.'}]);
-  assert.equal(f.$('bhPrompt').textContent,'How do you know it worked?');
+  assert.equal(lastPrompt(f),'How do you know it worked?');
   await strictAnswer(f,'Ticket sales doubled.');
   assert.equal(calls.length,2,'two AI follow-ups at most');assert.equal(f.run('Behavioural.state().set.index'),1,'moved to the next question');
   const a=f.run('Behavioural.state().attempts[0]');assert.equal(a.followUps.length,2);assert(a.followUps.every(x=>x.ai===true&&x.rule==='ai'));
@@ -257,6 +259,6 @@ test('AI on the HR home: a hint with an Open Settings button without a key, a st
   f.w.AIClient={enabled:()=>false,openSettings(){f.w.__settings=(f.w.__settings||0)+1},cancel(){},request:async()=>assert.fail('x')};
   f.run('Behavioural.open()');assert.match(text(f),/Optional: add your own API key in Settings to get AI follow-up questions and feedback\. Free keys work\./);assert(!/No AI/.test(text(f)));
   f.$('bhAiSettings').click();assert.equal(f.w.__settings,1);
-  f.w.AIClient.enabled=()=>true;f.w.dispatchEvent(new f.w.Event('ai-change'));assert.match(text(f),/AI follow-ups \(interview conditions\) and AI feedback are on\./);assert.equal(f.$('bhAiSettings'),null);
+  f.w.AIClient.enabled=()=>true;f.w.dispatchEvent(new f.w.Event('ai-change'));assert.match(text(f),/AI follow-ups \(mock interview\) and AI feedback are on\./);assert.equal(f.$('bhAiSettings'),null);
   assert.deepEqual(f.errors,[]);
 }finally{f.dom.window.close()}});

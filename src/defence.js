@@ -1,16 +1,18 @@
 /* Résumé and project defence: an interviewer picks one line of your résumé, or one project, and keeps asking until
    they know what you did. Questions come from DefenceContent (src/defence-content.js): simple rules over the words in
-   the line, each with the reason it was asked. Run under interview conditions: no skipping, no second attempt, no help,
-   one follow-up at most per answer, and feedback only at the end. AI is optional and off by default: if the student has
+   the line, each with the reason it was asked. It runs as a live interview in the shared room (src/live-room.js): the
+   interviewer greets you and asks aloud, the conversation builds up as a thread, there is one 10-minute clock for the
+   whole defence and optional thinking time. No skipping, no second attempt, no help, one follow-up at most per answer,
+   and feedback only at the end. AI is optional and off by default: if the student has
    connected their own key in Settings (window.AIClient), the interviewer can ask an AI follow-up and the debrief can
    show AI feedback. Only the line or project title, its kind and the answers are sent, never the résumé. No server of ours.
-   Uses core.js helpers and speak()/stopMedia()/attachDictation()/voiceControls()/bindSpeech()/flowBar()/nudge() from
+   Uses core.js helpers and stopMedia()/attachDictation()/flowBar()/nudge() and LiveRoom from
    cases.js, ResumeCheck.lintBullet and ResumeTool (put a rewritten line back), and Behavioural.importStories.
    Stores two things in this browser: cr-defence-run (the session in progress) and cr-defence-past (up to 20 finished
    sessions). Only the one line or project title and the answers are kept, never the résumé. */
 (() => {
   const D = DefenceContent, RC = ResumeCheck, L = D.LIMITS;
-  const RUN_KEY = 'cr-defence-run', PAST_KEY = 'cr-defence-past', MAX_PAST = 20, MAX_Q = 10, MAX_MS = 36e5;
+  const RUN_KEY = 'cr-defence-run', PAST_KEY = 'cr-defence-past', MAX_PAST = 20, MAX_Q = 10, MAX_MS = 36e5, BUDGET = 6e5, WARN_MS = 12e4;
   const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
   const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : '';
   const newId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -72,7 +74,10 @@
       rewrite: kind === 'line' && typeof v.rewrite === 'string' && v.rewrite.trim() ? v.rewrite.slice(0, L.line) : null, storySaved: !!v.storySaved, putBack: kind === 'line' && !!v.putBack,
       aiFeedback: done ? cleanFeedback(v.aiFeedback, kind) : null,
       started: Number.isFinite(v.started) ? v.started : Date.now(), finished: done ? (Number.isFinite(v.finished) ? v.finished : Date.now()) : null,
-      elapsedMs: !done && Number.isFinite(v.elapsedMs) && v.elapsedMs > 0 ? Math.min(v.elapsedMs, MAX_MS) : 0, voice: !done && !!v.voice, spoken: !done && !!v.spoken };
+      elapsedMs: !done && Number.isFinite(v.elapsedMs) && v.elapsedMs > 0 ? Math.min(v.elapsedMs, MAX_MS) : 0, voice: !done && !!v.voice, spoken: !done && !!v.spoken,
+      budgetMs: Number.isFinite(v.budgetMs) && v.budgetMs >= 6e4 ? Math.min(v.budgetMs, MAX_MS) : BUDGET, usedMs: Number.isFinite(v.usedMs) && v.usedMs > 0 ? Math.min(v.usedMs, MAX_MS) : 0,
+      thought: !done && !!v.thought, warned: !done && !!v.warned, timeUp: done && !!v.timeUp,
+      asides: !done && Array.isArray(v.asides) ? v.asides.filter(a => isObj(a) && Number.isInteger(a.at) && a.at >= 0 && a.at <= 2 * MAX_Q && typeof a.text === 'string' && a.text.trim()).slice(0, 3).map(a => ({ at: a.at, text: a.text.slice(0, 120) })) : [] };
     return s;
   }
   const list = (k, done) => { const v = read(k, []); return Array.isArray(v) ? v.map(s => cleanSession(s, done)).filter(Boolean) : []; };
@@ -80,27 +85,50 @@
   let past = list(PAST_KEY, true).slice(0, MAX_PAST).filter((s, i, all) => all.findIndex(x => x.id === s.id) === i);
   let run = cleanSession(read(RUN_KEY, null), false);
   let screen = 'home', viewing = null, since = null, picked = null;
-  const toPast = s => ({ ...s, index: s.answers.length, follow: null, draft: '', elapsedMs: 0, voice: false, spoken: false, finished: Date.now() });
+  const toPast = s => ({ ...s, index: s.answers.length, follow: null, draft: '', elapsedMs: 0, voice: false, spoken: false, thought: false, warned: false, asides: [], finished: Date.now() });
   // A session whose every question was answered but which never reached the debrief goes to the past list.
   if (run && run.index >= run.questions.length) { past.unshift(toPast(run)); past = past.slice(0, MAX_PAST); run = null; save(PAST_KEY, past); save(RUN_KEY, null); }
 
   const savePast = () => save(PAST_KEY, past);
   const elapsedMs = () => (run ? run.elapsedMs : 0) + (since != null ? Math.max(0, Date.now() - since) : 0);
-  function persist() { if (run) save(RUN_KEY, { ...run, elapsedMs: Math.min(MAX_MS, elapsedMs()) }); else save(RUN_KEY, null); }
+  function persist() { tickUsed(); if (run) save(RUN_KEY, { ...run, elapsedMs: Math.min(MAX_MS, elapsedMs()) }); else save(RUN_KEY, null); }
   const canSpeak = () => voiceOn();
   const prompt = () => run.follow ? run.follow.text : run.questions[run.index].text;
 
   function setHash(h) { try { window.history.replaceState(null, '', location.pathname + location.search + h); } catch { /* file:// or sandboxed frames */ } }
-  function enter(name) { bank(); stopMedia(); view = 'defence'; screen = name; setHash('#defence'); window.scrollTo(0, 0); }
+  function enter(name) { tickUsed(); lastTick = null; bank(); stopMedia(); LiveRoom.cancel(); view = 'defence'; screen = name; setHash('#defence'); window.scrollTo(0, 0); }
 
-  /* ---------- Clock: starts with the first typed character or when dictation starts ---------- */
+  /* ---------- Clocks ----------
+     Two of them. The answer clock (since/elapsedMs) starts with the first typed character or when dictation starts and gives
+     each answer its seconds. The overall clock (usedMs against budgetMs) runs only while the question screen is showing, and
+     is what the room's clock counts down. */
   function bank() { if (since != null && run) { const d = Math.max(0, Date.now() - since); since = null; run.elapsedMs = Math.min(MAX_MS, run.elapsedMs + d); persist(); } since = null; }
-  function startClock() { if (run && since == null) { since = Date.now(); persist(); paint(); } }
-  function paint() { if (run && screen === 'question' && $('#dfTimerText')) $('#dfTimerText').textContent = clock(Math.floor(elapsedMs() / 1000)); }
-  /* Every half second. Leaving the question screen by any route (another tool, the nav) pauses the clock. */
-  function beat() { if (since != null && !(view === 'defence' && screen === 'question')) { bank(); return; } paint(); }
+  function startClock() { if (run && since == null) { since = Date.now(); persist(); } }
+  const onQuestion = () => !!run && view === 'defence' && screen === 'question';
+  let lastTick = null;
+  /* Adds the time since the last tick to the overall clock while the question screen is showing (at most a minute a tick, so a sleeping laptop is not counted). */
+  function tickUsed() {
+    const now = Date.now();
+    if (onQuestion() && lastTick != null) run.usedMs = Math.min(MAX_MS, run.usedMs + Math.min(60000, Math.max(0, now - lastTick)));
+    lastTick = onQuestion() ? now : null;
+  }
+  const leftMs = () => run.budgetMs - run.usedMs;
+  /* Me-turns so far in the thread: each answer, and each reply to a follow-up. */
+  const meTurns = () => run.answers.reduce((n, a) => n + 1 + (a.follow && a.reply ? 1 : 0), 0);
+  function paint() {
+    if (!onQuestion()) return;
+    const left = leftMs();
+    LiveRoom.clock(left);
+    if (left <= 0) return timeUp();
+    if (left <= WARN_MS && !run.warned) {
+      run.warned = true; const text = 'We have about two minutes left.'; run.asides.push({ at: meTurns(), text }); persist();
+      const th = $('#lrThread'); if (th) { const li = document.createElement('li'); li.className = 'lr-aside'; li.innerHTML = `<p>${esc(text)}</p>`; th.appendChild(li); if (li.scrollIntoView) li.scrollIntoView({ block: 'end', behavior: 'smooth' }); }
+    }
+  }
+  /* Every half second. Leaving the question screen by any route (another tool, the nav) pauses both clocks. */
+  function beat() { if (since != null && !onQuestion()) bank(); tickUsed(); paint(); }
   setInterval(beat, 500);
-  window.addEventListener('pagehide', () => bank());
+  window.addEventListener('pagehide', () => { bank(); persist(); });
   const took = () => { const ms = elapsedMs(); return ms > 0 ? Math.max(1, Math.round(ms / 1000)) : null; };
 
   /* ---------- Home ---------- */
@@ -113,9 +141,9 @@
     const bullets = ResumeTool.state().analysis?.bullets || [];
     const kind = D.KINDS[0];
     picked = null;
-    const resume = run ? `<section class="panel bh-resume"><div><b>Unfinished defence · interview conditions</b><p class="note">Question ${run.index + 1} of ${run.questions.length}${run.follow ? ' · follow-up' : ''} · ${esc(short(run.kind === 'project' ? run.title : run.line, 90))} · your place and typed text are kept</p></div><div class="actions"><button class="primary" id="dfResume">Carry on →</button><button class="wu-link" id="dfDiscard">Discard</button></div></section>` : '';
+    const resume = run ? `<section class="panel bh-resume"><div><b>Unfinished defence</b><p class="note">Question ${run.index + 1} of ${run.questions.length}${run.follow ? ' · follow-up' : ''} · ${esc(short(run.kind === 'project' ? run.title : run.line, 90))} · your place and typed text are kept</p></div><div class="actions"><button class="primary" id="dfResume">Carry on →</button><button class="wu-link" id="dfDiscard">Discard</button></div></section>` : '';
     $('#app').innerHTML = `<section class="bh-head"><div class="eyebrow">RÉSUMÉ AND PROJECT DEFENCE</div><h1 class="bh-title">Defend what <em>you wrote.</em></h1>
-      <p class="lead">An interviewer picks a line from your résumé, or a project, and keeps asking until they know what you did. Practise that here under interview conditions: no help, no second attempt, feedback at the end. AI is optional: connect your own key in Settings and the interviewer can ask AI follow-ups and give feedback. Only the line or project title and your answers are sent, never your résumé.</p></section>${resume}
+      <p class="lead">An interviewer picks a line from your résumé, or a project, and keeps asking until they know what you did. It runs like the real thing: 10 minutes, timed, one attempt, and feedback at the end.</p></section>${resume}
       <div class="df-grid"><section class="panel df-panel" id="dfPanelLine"><h2>A line from my résumé</h2>
         <label for="dfLine">One line, as it appears on your résumé</label>
         <textarea id="dfLine" rows="3" maxlength="${L.line}" placeholder="${esc(STOCK)}"></textarea>
@@ -128,7 +156,7 @@
         <p class="note">No internship is needed. A course project, lab work, a fest you ran, volunteering or a family business all work.</p>
         <div class="actions"><button id="dfStartProject">Start the project defence →</button></div></section></div>
       <p class="note df-ai-note" id="dfAiNote"></p>
-      <p class="note bh-honest-box">Questions are chosen by simple rules from the words in your line: a figure, a verb such as “reduced”, a vague opener such as “helped”, team words, a named tool. They cannot check whether a claim is true or whether an answer is good.</p>
+      <p class="note">${LiveRoom.howLink('defence')}</p>
       ${past.length ? `<section class="panel df-past"><h2>Past defences</h2><ul class="df-past-list">${past.map(s => `<li><div><b>${esc(short(s.kind === 'project' ? s.title : s.line, 90))}</b><span class="note">${esc(day(s.finished))} · ${s.kind === 'project' ? 'project' : 'résumé line'} · ${s.answers.length} of ${plural(s.questions.length, 'question')} answered</span></div><div class="bh-row-actions"><button data-df-view="${esc(s.id)}">View</button><button data-df-delete="${esc(s.id)}" aria-label="Delete this defence">Delete</button></div></li>`).join('')}</ul>
         <div class="actions"><button id="dfClearPast">Delete all</button></div></section>` : ''}`;
     paintAiNote();
@@ -172,49 +200,75 @@
   function begin(o) {
     if (run && !confirm('Replace your unfinished defence? What you have answered so far will not be saved.')) return;
     const questions = o.kind === 'project' ? D.projectQuestions({ title: o.title, kind: o.projectKind }) : D.lineQuestions(o.line);
-    since = null;
+    since = null; lastTick = null;
     run = cleanSession({ id: newId(), kind: o.kind, line: o.line, title: o.title, projectKind: o.projectKind, fromResume: o.fromResume, questions, index: 0, follow: null, answers: [], draft: '', heard: {}, rewrite: null, storySaved: false, started: Date.now() }, false);
     persist(); renderQuestion();
   }
 
-  /* ---------- Interview conditions ---------- */
+  /* ---------- The live room ---------- */
+  const shortSubject = () => short(subject(run), 120);
+  const greetingText = () => LiveRoom.greeting('defence', { ms: run.budgetMs, subject: shortSubject() });
+  /* The conversation so far, in order: greeting, each answered question with its answer and follow-up, then what is being asked now. */
+  function threadOf() {
+    const t = [{ from: 'them', text: greetingText() }];
+    let me = 0;
+    const asides = () => run.asides.filter(a => a.at === me).forEach(a => t.push({ from: 'aside', text: a.text }));
+    run.answers.forEach((a, i) => {
+      t.push({ from: 'them', text: run.questions[i].text }); asides(); t.push({ from: 'me', text: a.text }); me++;
+      if (a.follow && a.reply) { t.push({ from: 'them', tag: 'follow-up', text: a.follow.text }); asides(); t.push({ from: 'me', text: a.reply }); me++; }
+    });
+    t.push({ from: 'them', ...(run.follow ? { tag: 'follow-up' } : {}), text: prompt() }); asides();
+    return t;
+  }
   function renderQuestion() {
     if (!run) return open();
     // An AI follow-up was still pending when the student left: the answer is saved, so move past it.
     if (!run.follow && run.answers.length > run.index) { run.index = run.answers.length; persist(); if (run.index >= run.questions.length) return endDefence(); }
-    enter('question');
-    const i = run.index, n = run.questions.length, follow = !!run.follow, p = prompt();
-    $('#app').innerHTML = `<section class="flow-screen fit df-question"><div class="flow-head"><div><div class="eyebrow">${run.kind === 'project' ? 'PROJECT' : 'RÉSUMÉ'} DEFENCE · INTERVIEW CONDITIONS</div><h2 class="section-title">Question ${i + 1} of ${n}${follow ? ' · follow-up' : ''}</h2></div><button class="wu-link" id="dfExit">End the defence</button></div>
-      <ol class="flow-progress" aria-hidden="true">${run.questions.map((_, k) => `<li class="${k < i ? 'done' : k === i ? 'now' : ''}"></li>`).join('')}</ol>
-      <div class="interviewer flow-question"><div class="eyebrow">${follow ? 'THE INTERVIEWER FOLLOWS UP' : 'THE INTERVIEWER ASKS'}</div><p id="dfPrompt">${esc(p)}</p>${voiceControls()}</div>
-      ${micRow('dfMic', 'dfVoiceStatus', '<span class="bh-clock"><span id="dfTimerText" class="bh-time" aria-live="off"></span></span>')}
-      <label for="dfAnswer" class="flow-label">Your answer · appears here as you speak, or type</label>
-      <div class="dictation-box"><textarea id="dfAnswer" maxlength="${L.answer}" placeholder="Your words appear here as you speak. You can also type or edit.">${esc(run.draft)}</textarea></div>
-      <p class="note fit-note">Interview conditions: no skipping, retrying or help. Feedback comes at the end.</p>
-      ${flowBar({ primary: '<button id="dfFinish" class="primary next">I have finished answering →</button>', hint: run.draft.trim() ? '' : 'Press the microphone to answer, or type. The clock starts when you do.' })}</section>`;
-    bindSpeech(p); paint(); bindAnswer();
-    $('#dfExit').onclick = endEarly;
-    $('#dfFinish').onclick = finish;
-    if (!run.spoken) { run.spoken = true; persist(); if (canSpeak()) speak(p); }
+    enter('question'); lastTick = Date.now();
+    const i = run.index, n = run.questions.length, follow = !!run.follow, p = prompt(), owner = run;
+    LiveRoom.mount({ kind: 'defence', title: run.kind === 'project' ? 'Project defence' : 'Résumé defence', step: `Question ${i + 1} of ${n}`, progress: { done: i, total: n }, leftMs: leftMs(), thread: threadOf(),
+      dock: { value: run.draft, maxLength: L.answer, thinkSeconds: 20, thinkUsed: !!run.thought, onThink: () => { owner.thought = true; persist(); }, primaryLabel: 'Done answering →' } });
+    bindAnswer();
+    $('#lrEnd').onclick = endEarly;
+    $('#lrDone').onclick = finish;
+    paint();
+    if (!run.spoken) { run.spoken = true; persist(); LiveRoom.ask(i === 0 && !follow ? greetingText() + ' ' + p : p); }
+    else LiveRoom.status('Your turn. Press the microphone or type your answer.');
   }
   function bindAnswer() {
-    const owner = run, area = $('#dfAnswer');
-    area.oninput = () => { owner.draft = area.value.slice(0, L.answer); if (area.value.trim()) { startClock(); $('#flowHint').textContent = ''; } persist(); };
-    attachDictation({ button: $('#dfMic'), target: area, status: $('#dfVoiceStatus'), language: dictationLang, isCurrent: () => run === owner,
-      onStart: () => { owner.voice = true; startClock(); $('#flowHint').textContent = ''; persist(); },
+    const owner = run, area = $('#lrAnswer');
+    area.oninput = () => { owner.draft = area.value.slice(0, L.answer); if (area.value.trim()) { startClock(); LiveRoom.status(''); } persist(); };
+    attachDictation({ button: $('#lrMic'), target: area, status: $('#lrStatus'), language: dictationLang, isCurrent: () => run === owner,
+      onStart: () => { owner.voice = true; startClock(); persist(); },
       onText: v => { owner.draft = v.slice(0, L.answer); owner.voice = true; persist(); } });
+  }
+  /* Records the answer (or the reply to a follow-up). Returns the question when it was a main answer, null for a reply. */
+  function record(text) {
+    bank();
+    const t = took();
+    if (run.follow) { const a = run.answers[run.index]; a.follow = run.follow; a.reply = text; a.replySeconds = t; run.follow = null; return null; }
+    const q = run.questions[run.index];
+    run.answers.push({ id: q.id, text, seconds: t, voice: run.voice, follow: null, reply: '', replySeconds: null });
+    return q;
+  }
+  /* Time is up: the answer in progress is kept if it has words, with no follow-up, and the defence ends. */
+  function timeUp() {
+    if (!run || run.timeUp) return;
+    stopMedia(); LiveRoom.cancel();
+    const text = run.draft.trim();
+    if (text) record(text);
+    run.draft = ''; run.follow = null;
+    if (!run.answers.length) { run = null; since = null; persist(); open(); return toast('Time ran out before any answer was given, so nothing was saved.'); }
+    run.timeUp = true; endDefence();
   }
   /* Saves the answer, then asks the follow-up if the rules give one (never a follow-up to a follow-up), the next question, or ends. */
   function finish() {
     if (!run) return;
     const text = run.draft.trim();
-    if (!text) return nudge('Say or type something first. If you cannot remember, say so and explain what you would check.', '#dfAnswer');
-    bank(); stopMedia();
-    const t = took();
-    if (run.follow) { const a = run.answers[run.index]; a.follow = run.follow; a.reply = text; a.replySeconds = t; run.follow = null; }
-    else {
-      const q = run.questions[run.index];
-      run.answers.push({ id: q.id, text, seconds: t, voice: run.voice, follow: null, reply: '', replySeconds: null });
+    if (!text) { LiveRoom.status('Say or type something first. If you cannot remember, say so and explain what you would check.'); return $('#lrAnswer').focus(); }
+    stopMedia(); LiveRoom.cancel();
+    const q = record(text);
+    if (q) {
       if (aiOn()) return askAi(q, text);
       const f = D.followUp(q, text);
       if (f) { run.follow = { id: f.id, text: f.text, why: f.why }; return nextPrompt(); }
@@ -228,7 +282,7 @@
   async function askAi(q, text) {
     const owner = run, i = owner.index;
     owner.draft = ''; persist();
-    $('#dfFinish').disabled = true; $('#dfAnswer').readOnly = true; $('#flowHint').textContent = 'The interviewer is thinking…';
+    $('#lrDone').disabled = true; $('#lrAnswer').readOnly = true; LiveRoom.status('The interviewer is thinking…');
     const stale = () => run !== owner || screen !== 'question' || owner.index !== i || owner.answers.length !== i + 1 || owner.follow;
     let f = null;
     try {
@@ -244,18 +298,18 @@
     if (f) { run.follow = f; return nextPrompt(); }
     advance();
   }
-  function nextPrompt() { run.draft = ''; run.voice = false; run.spoken = false; run.elapsedMs = 0; since = null; persist(); renderQuestion(); }
+  function nextPrompt() { run.draft = ''; run.voice = false; run.spoken = false; run.thought = false; run.elapsedMs = 0; since = null; persist(); renderQuestion(); }
   /* Leaving early keeps what was answered and goes to the debrief; the answer in progress is not saved. */
   function endEarly() {
     const any = run.answers.length > 0;
     if (!confirm(any ? 'End the defence now? The answer you are giving is not saved. You go straight to the debrief on what you have answered.' : 'End the defence now? Nothing has been answered, so nothing will be saved.')) return;
-    stopMedia();
+    stopMedia(); LiveRoom.cancel();
     if (any) return endDefence();
     run = null; since = null; persist(); open();
   }
   /* Moves the session into the past list; from here edits go to the stored copy. */
   function endDefence() {
-    since = null;
+    tickUsed(); since = null;
     const s = toPast(run); past.unshift(s); past = past.slice(0, MAX_PAST); savePast();
     run = null; persist(); renderDebrief(s.id);
   }
@@ -315,17 +369,16 @@
     };
     $('#app').innerHTML = `<section class="flow-screen df-debrief"><div class="eyebrow">${line ? 'RÉSUMÉ' : 'PROJECT'} DEFENCE · DEFENCE OVER</div><h1 class="bh-title">You answered ${s.answers.length} of ${plural(n, 'question')}.</h1>
       <p class="df-quote" id="dfQuote">${line ? `“${esc(s.line)}”` : `<b>Project:</b> ${esc(s.title)} <span class="note">· ${esc(D.kindOf(s.projectKind).label)}</span>`}</p>
-      <p class="bh-honest-box">The questions were chosen by simple rules from the words in your ${line ? 'line' : 'project title'}, and each follow-up from the length of your answer, “I” against “we”, and whether a number was heard. They are not a judgement of you, and nothing here can check whether a claim is true or an answer is good. The ticks are your own call.${anyAi(s) ? AI_NOTE : ''}</p>
+      ${s.timeUp ? '<p class="note df-timeup">The interviewer stopped the defence when time ran out.</p>' : ''}<p class="note">${LiveRoom.howLink('defence')}</p>
       <ol class="bh-debrief">${s.questions.map(item).join('')}</ol>
       <section class="panel df-ai" id="dfAiPanel" hidden></section>
       ${line ? `<section class="panel df-rewrite" id="dfRewritePanel"><h2>Rewrite the line</h2><p class="note">Your line: “<span id="dfOrig">${esc(s.line)}</span>”</p>
         <ul class="df-hints" id="dfHints"></ul>
         <label for="dfRewrite" class="flow-label">Your new line</label><textarea id="dfRewrite" rows="3" maxlength="${L.line}">${esc(s.rewrite || s.line)}</textarea>
         <ul class="rc-checks df-checks" id="dfChecks" aria-live="polite"></ul>
-        <p class="note">These checks are the résumé checker’s heuristics: word lists and patterns, not a score. Keep only what is true and what you could defend if asked again.</p>
         <div class="actions"><button id="dfCopy">Copy the new line</button><span id="dfPutBackSlot"></span></div></section>` : ''}
       <section class="panel df-story"><h2>Keep it as a story</h2><p class="note">This copies your answers into your HR story bank in this browser, so you can practise telling it later. Saving again updates the same story.</p><div class="actions" id="dfStoryActions"></div></section>
-      ${flowBar({ back: '<button class="wu-link" id="dfBack">Back to defence home</button><button class="wu-link" id="dfDownload">Download (.txt)</button>', primary: '<button class="primary" id="dfAgain">Defend another →</button>' })}</section>`;
+      ${flowBar({ back: '<button class="wu-link" id="dfBack">Back to defence home</button><button class="wu-link" id="dfDownload">Download (.txt)</button>', primary: '<button id="dfRetry">Defend this again</button><button class="primary" id="dfAgain">Defend another →</button>' })}</section>`;
     document.querySelectorAll('[data-df-heard]').forEach(el => el.onchange = () => {
       const [i, k] = el.dataset.dfHeard.split('-').map(Number), cur = s.heard[i] || [], next = el.checked ? [...new Set([...cur, k])].sort((a, b) => a - b) : cur.filter(x => x !== k);
       if (next.length) s.heard[i] = next; else delete s.heard[i];
@@ -338,6 +391,7 @@
     $('#dfBack').onclick = () => open();
     $('#dfDownload').onclick = () => download(defenceText(s), `case-room-defence-${new Date(s.finished).toISOString().slice(0, 10)}.txt`);
     $('#dfAgain').onclick = () => open(s.kind);
+    $('#dfRetry').onclick = () => begin({ kind: s.kind, line: s.line, title: s.title, projectKind: s.projectKind, fromResume: false });
     if (window.MovesTool && MovesTool.afterDebrief) MovesTool.afterDebrief('defence', s.id);
   }
   function bindRewrite(s) {
@@ -390,7 +444,7 @@
         (a.follow ? `\nFOLLOW-UP\n${a.follow.text}\n${whyOf(a.follow)}\n\nYOUR REPLY (${noteOf(D.words(a.reply), a.replySeconds)})\n${a.reply}\n` : '') +
         `\nDID YOUR ANSWER COVER THESE? (your own ticks)\n${q.listenFor.map((x, k) => `[${ticked.includes(k) ? 'x' : ' '}] ${x}`).join('\n')}`;
     }).join(`\n\n${rule}\n\n`);
-    return `CASE ROOM — ${line ? 'RÉSUMÉ' : 'PROJECT'} DEFENCE\n${new Date(s.finished).toLocaleString()} · interview conditions\n\n${line ? 'LINE' : `PROJECT (${D.kindOf(s.projectKind).label})`}\n${subject(s)}\n\n` +
+    return `CASE ROOM — ${line ? 'RÉSUMÉ' : 'PROJECT'} DEFENCE\n${new Date(s.finished).toLocaleString()} · mock interview${s.timeUp ? '\nThe interviewer stopped the defence when time ran out.' : ''}\n\n${line ? 'LINE' : `PROJECT (${D.kindOf(s.projectKind).label})`}\n${subject(s)}\n\n` +
       `Questions were chosen by simple rules from the words in the ${line ? 'line' : 'title'}. They cannot check whether a claim is true or an answer is good.${anyAi(s) ? AI_NOTE : ''}\n\n${rule}\n\n${qs}` +
       (line ? `\n\n${rule}\n\nREWRITTEN LINE\n${s.rewrite && s.rewrite !== s.line ? s.rewrite : s.putBack ? 'The line above is your rewritten line. You put it back into your résumé.' : 'Not rewritten yet.'}` : '') + aiText(s) + '\n';
   }

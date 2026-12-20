@@ -139,3 +139,6 @@ main:has(.dictation-box textarea:placeholder-shown) .flow-bar .primary,main:has(
 /* With an answer in the box, the microphone steps back to an outline: press it only to add more. */
 main:has(.dictation-box textarea:not(:placeholder-shown)) .mic-hero:not(.active):not(:disabled){background:var(--surface);border-color:var(--rule);color:var(--ink);box-shadow:none}
 main:has(.dictation-box textarea:not(:placeholder-shown)) .mic-hero:not(.active):not(:disabled):hover{border-color:var(--ink);background:var(--surface)}
+/* Case room: the exhibits the interviewer offers when a data request matches nothing. */
+.lr-opts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+.lr-opts button{padding:6px 10px;font-size:13px}
