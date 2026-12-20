@@ -542,18 +542,21 @@ test('malformed saved items for each new move are dropped without an error', () 
   }
 });
 
-test('the hub groups the moves by round, and the home page lists each round with its moves beside it', () => {
+test('the hub groups the moves by round, and the home page lists the rounds and the moves in two halves', () => {
   const f = page();
   try {
-    // Home: one table of the five rounds. Each row opens the round (Assess yourself) and lists that round's moves (Train one skill).
-    const head = doc(f).querySelector('.round-cols'); assert.match(head.textContent, /Assess yourself/i); assert.match(head.textContent, /Train one skill/i);
-    const rows = [...doc(f).querySelectorAll('.round-rows > .round-row')]; assert.equal(rows.length, 5);
-    rows.forEach(r => { assert.equal(r.querySelectorAll('.round-tile').length, 1); assert(r.querySelector('.round-moves .home-move-list')); });
-    assert(doc(f).querySelector('.home-rounds').contains(f.$('homeMovesHub')));
-    const byRound = rows.map(r => [...r.querySelectorAll('.home-move-list button')].map(b => b.id.replace('homeMove-', '')));
+    // Home: two halves. Test yourself lists the five rounds in order; Train one skill lists every move under the round it pays off in.
+    const testHalf = doc(f).querySelector('.home-split > .home-test'), trainHalf = doc(f).querySelector('.home-split > .home-train'); assert(testHalf && trainHalf);
+    assert.match(testHalf.textContent, /Test yourself/i); assert.match(trainHalf.textContent, /Train one skill/i); assert.equal(testHalf.nextElementSibling, trainHalf, 'the rounds come first');
+    assert.equal(testHalf.querySelectorAll('.round-tiles > li > .round-tile').length, 5); assert.equal(testHalf.querySelector('.home-move'), null); assert.equal(trainHalf.querySelector('.round-tile'), null);
+    assert(trainHalf.contains(f.$('homeMovesHub')));
+    const groups = [...trainHalf.querySelectorAll('.train-groups > .train-group')]; assert.equal(groups.length, 5);
+    assert.deepEqual(groups.map(g => g.querySelector('h3.train-round').textContent), ['Résumé', 'Aptitude', 'Group discussion', 'Case interview', 'HR interview']);
+    const byRound = groups.map(g => [...g.querySelectorAll('.home-move-list button')].map(b => b.id.replace('homeMove-', '')));
     assert.deepEqual(byRound, [['put-a-number'], ['triage'], ['next-line'], ['split-it', 'one-question', 'so-what', 'number-sense'], ['answer-first', 'hold-or-change']]);
     assert.deepEqual(byRound.flat().sort(), C.MOVES.map(m => m.id).sort(), 'every move appears exactly once'); assert.equal(doc(f).querySelectorAll('.home-move').length, 9);
-    assert.equal(f.$('homeJumpAssess'), null, 'no phone-only jump buttons: each round already carries its moves');
+    assert.equal(doc(f).querySelectorAll('.home-move.new').length, 9, 'a move not started yet is a one-line row');
+    assert.equal(f.$('homeJumpAssess'), null, 'no phone-only jump buttons');
     f.$('homeMovesHub').click(); const titles = [...doc(f).querySelectorAll('.mv-group-title')]; assert.deepEqual(titles.map(t => t.textContent), C.GROUPS.map(g => g.title)); assert(titles.every(t => t.tagName === 'H2'));
     titles.forEach((h, i) => { const ul = h.nextElementSibling; assert(ul.classList.contains('mv-cards')); assert.deepEqual([...ul.querySelectorAll('button')].map(b => b.id), C.GROUPS[i].moves.map(id => 'move-' + id)); assert.deepEqual([...ul.querySelectorAll('li')].length, C.GROUPS[i].moves.length); });
     assert.equal(doc(f).querySelectorAll('.mv-card').length, 9); assert.deepEqual(titles.map(t => t.nextElementSibling.children.length), [4, 3, 1, 1]); assert.equal(doc(f).querySelectorAll('.mv-note').length, 2, 'both notes are kept');
@@ -566,7 +569,7 @@ test('the hub groups the moves by round, and the home page lists each round with
 test('a ready move says where to use it next: a case, an HR interview or a group discussion', () => {
   const f = page({ storage: { 'cr-moves-history': JSON.stringify([...readyHistory('split-it'), ...readyHistory('put-a-number', 5000), ...readyHistory('next-line', 9000)]), 'cr-moves-seen': '["split-it","put-a-number","next-line"]' } });
   try {
-    assert.equal(f.$('homeMove-next-line').textContent.includes('Ready. Now use it in a group discussion.'), true); assert(f.$('homeMove-split-it').textContent.includes('Ready. Now use it in a full case or interview.'));
+    assert.equal(f.$('homeMove-next-line').textContent.includes('Ready. Now use it in a group discussion.'), true); assert(f.$('homeMove-next-line').classList.contains('ready') && !f.$('homeMove-next-line').classList.contains('new')); assert(f.$('homeMove-so-what').classList.contains('new')); assert(f.$('homeMove-split-it').textContent.includes('Ready. Now use it in a full case or interview.'));
     f.$('homeMovesHub').click(); assert(f.$('move-next-line').closest('.mv-card').textContent.includes('Ready. Now use it in a group discussion.')); assert(f.$('move-put-a-number').closest('.mv-card').textContent.includes('Ready. Now use it in a full case or interview.'));
     const want = { 'split-it': ['mvCases', 'Use it in a full case →', 'cases'], 'put-a-number': ['mvHr', 'Use it in an HR interview →', 'behavioural'], 'next-line': ['mvGd', 'Run a group discussion →', 'gd'] };
     for (const [id, [btn, label, where]] of Object.entries(want)) {

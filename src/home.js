@@ -3,7 +3,7 @@
    something unfinished, or open one round. Each round tile leads straight to that round's page.
    The case library (12 full cases) now lives on its own Case interview page, with the warm-up, maths drill
    and peer interview in front of it.
-   Each round on the home page lists its five-minute Moves beside it. Loaded after every tool and before ai-client.js, which wraps home() and casesPage() to cancel AI requests.
+   The home page has two halves, Test yourself (the five rounds) and Train one skill (the five-minute Moves). Loaded after every tool and before ai-client.js, which wraps home() and casesPage() to cancel AI requests.
 
    How it hooks in: each tool wraps home() to tidy up when the student leaves it (pause timers, clear its #hash).
    That chain ends in cases.js, which draws the case library. leaveTool() below runs that whole chain, so the
@@ -13,19 +13,20 @@
   function setHash(h) { try { window.history.replaceState(null, '', location.pathname + location.search + (h || '')); } catch { /* file:// or sandboxed frames */ } }
 
   /* ---------- The rounds, in the order a campus process usually runs ---------- */
-  /* The home page lists the rounds as one table: each row opens the round as it really runs ("Assess yourself") and
-     lists that round's five-minute Moves beside it ("Train one skill"). `moves` puts every move under exactly one round. */
+  /* Below a short top band the home page splits on intent: "Test yourself" opens a round as it really runs;
+     "Train one skill" lists the five-minute Moves under the same round names. `moves` puts every move under exactly one round;
+     `short` is the round's name in the navigation, used as the row label in the Train list. */
   const ROUNDS = [
-    { id: 'resume', n: 1, title: 'Résumé shortlisting', text: 'Check every bullet, see missing job-description keywords, or build a clean one-page résumé.', moves: ['put-a-number'], open: () => ResumeTool.open() },
-    { id: 'aptitude', n: 2, title: 'Online aptitude test', text: 'Quant, logical, verbal and pseudocode practice with worked solutions, timed mock tests, situational judgement and spoken English.', moves: ['triage'], open: () => Aptitude.open() },
-    { id: 'gd', n: 3, title: 'Group discussion', text: 'A timed discussion for three to six of you, with briefs, an observer’s tally and a printable kit.', moves: ['next-line'], open: () => GDTool.open() },
-    { id: 'case', n: 4, title: 'Case or guesstimate interview', text: 'A 10-minute warm-up, 12 full cases, case maths and a mock interview with a friend.', moves: ['split-it', 'one-question', 'so-what', 'number-sense'], open: () => casesPage() },
-    { id: 'hr', n: 5, title: 'HR interview', text: 'Timed answers to the common questions, a bank of stories, and a résumé or project defence.', moves: ['answer-first', 'hold-or-change'], open: () => Behavioural.open() }
+    { id: 'resume', short: 'Résumé', n: 1, title: 'Résumé shortlisting', text: 'Check every bullet, see missing job-description keywords, or build a clean one-page résumé.', moves: ['put-a-number'], open: () => ResumeTool.open() },
+    { id: 'aptitude', short: 'Aptitude', n: 2, title: 'Online aptitude test', text: 'Quant, logical, verbal and pseudocode practice with worked solutions, timed mock tests, situational judgement and spoken English.', moves: ['triage'], open: () => Aptitude.open() },
+    { id: 'gd', short: 'Group discussion', n: 3, title: 'Group discussion', text: 'A timed discussion for three to six of you, with briefs, an observer’s tally and a printable kit.', moves: ['next-line'], open: () => GDTool.open() },
+    { id: 'case', short: 'Case interview', n: 4, title: 'Case or guesstimate interview', text: 'A 10-minute warm-up, 12 full cases, case maths and a mock interview with a friend.', moves: ['split-it', 'one-question', 'so-what', 'number-sense'], open: () => casesPage() },
+    { id: 'hr', short: 'HR interview', n: 5, title: 'HR interview', text: 'Timed answers to the common questions, a bank of stories, and a résumé or project defence.', moves: ['answer-first', 'hold-or-change'], open: () => Behavioural.open() }
   ];
   const moveOf = id => MovesContent.MOVES.find(m => m.id === id);
   const roundTile = r => `<li><button class="round-tile" data-round="${r.id}" id="round-${r.id}"><span class="round-n" aria-hidden="true">${r.n}</span><span class="round-body"><b>${esc(r.title)}</b>${r.tag ? `<span class="round-tag">${esc(r.tag)}</span>` : ''}<span class="note">${esc(r.text)}</span></span><span class="home-go" aria-hidden="true">→</span></button></li>`;
-  const moveButton = id => { const m = moveOf(id), ready = MovesTool.statusLine(id).startsWith('Ready'); return `<li><button class="home-move${ready ? ' ready' : ''}" id="homeMove-${m.id}"><b>${esc(m.title)}</b><span class="note">${ready ? '<span aria-hidden="true">✓ </span>' : ''}${esc(MovesTool.statusLine(id))}</span></button></li>`; };
-  const roundRow = r => `<li class="round-row">${roundTile(r).replace(/^<li>|<\/li>$/g, '')}<div class="round-moves"><span class="round-moves-label">Train one skill · 5 min</span><ul class="home-move-list">${r.moves.map(moveButton).join('')}</ul></div></li>`;
+  const moveButton = id => { const m = moveOf(id), line = MovesTool.statusLine(id), ready = line.startsWith('Ready'); return `<li><button class="home-move${ready ? ' ready' : line === 'Not started' ? ' new' : ''}" id="homeMove-${m.id}"><b>${esc(m.title)}</b><span class="note">${ready ? '<span aria-hidden="true">✓ </span>' : ''}${esc(line)}</span></button></li>`; };
+  const moveGroup = r => `<div class="train-group"><h3 class="train-round">${esc(r.short)}</h3><ul class="home-move-list">${r.moves.map(moveButton).join('')}</ul></div>`;
 
   /* ---------- Unfinished work, from each tool's saved state ---------- */
   function unfinished() {
@@ -65,20 +66,26 @@
     leaveTool(); view = 'home'; setHash(''); window.scrollTo(0, 0);
     const todo = unfinished();
     $('#app').innerHTML = `<section class="home-hero">
-        <div><div class="eyebrow">FROM RÉSUMÉ TO HR INTERVIEW</div>
-          <h1>Get ready for your <em>next round.</em></h1>
-          <p class="lead">Practise each round of a campus placement, from résumé shortlisting to the HR interview. Free, no account, and your answers stay in this browser unless you turn on optional AI help.</p>
-          <div class="actions"><button class="primary" id="homePlan">Plan my prep →</button></div>
+        <div class="home-hero-text"><h1>Get ready for your <em>next round.</em></h1>
+          <p class="lead">Practise each round of a campus placement, from résumé shortlisting to the HR interview. Your answers stay in this browser unless you turn on optional AI help.</p></div>
+        <div class="home-hero-plan"><button class="primary" id="homePlan">Plan my prep →</button>
           <p class="note">Tell us your next round and how long you have. You get a short plan to start right away.</p></div>
-        ${todo.length ? `<section class="home-continue" aria-labelledby="homeContinueTitle"><h2 id="homeContinueTitle">Continue where you left off</h2><ul>${todo.map(t => `<li><button class="home-continue-item" data-continue="${t.id}"><span class="eyebrow">${esc(t.label)}</span><b>${esc(t.title)}</b><span class="note">${esc(t.detail)}</span><span class="home-go" aria-hidden="true">→</span></button></li>`).join('')}</ul></section>`
-          : `<section class="home-how" aria-label="How it works"><ol><li><b>Tell us your next round</b><span>From your placement notice, or “I don’t know yet”.</span></li><li><b>Assess yourself, or train one skill</b><span>Sit a full round, or spend five minutes on one habit.</span></li><li><b>See what to fix</b><span>Worked answers and examples after every attempt.</span></li></ol></section>`}
       </section>
-      <section class="home-rounds" aria-labelledby="homeRoundsTitle">
-        <div class="home-rounds-head"><div><div class="eyebrow">THE FIVE ROUNDS, IN THE ORDER THEY USUALLY COME</div><h2 class="section-title" id="homeRoundsTitle">Sit a round in full, or train one skill</h2></div><button class="wu-link" id="homeMovesHub">See all moves</button></div>
-        <div class="round-cols" aria-hidden="true"><span>Assess yourself · 10–45 min</span><span>Train one skill · 5 min</span></div>
-        <ol class="round-rows">${ROUNDS.map(roundRow).join('')}</ol>
-        <p class="note home-technical">Technical or coding round? Case Room does not cover it. <button class="wu-link" id="homeTechnical">See what you can still practise here</button></p>
-      </section>
+      ${todo.length ? `<section class="home-continue" aria-labelledby="homeContinueTitle"><h2 id="homeContinueTitle">Continue where you left off</h2><ul>${todo.map(t => `<li><button class="home-continue-item" data-continue="${t.id}"><span class="eyebrow">${esc(t.label)}</span><b>${esc(t.title)}</b><span class="note">${esc(t.detail)}</span><span class="home-go" aria-hidden="true">→</span></button></li>`).join('')}</ul></section>`
+        : `<section class="home-how" aria-label="How it works"><ol><li><b>Tell us your next round</b><span>From your placement notice, or “I don’t know yet”.</span></li><li><b>Test yourself, or train one skill</b><span>Sit a full round, or spend five minutes on one habit.</span></li><li><b>See what to fix</b><span>Worked answers and examples after every attempt.</span></li></ol></section>`}
+      <div class="home-split">
+        <section class="home-half home-test" aria-labelledby="homeRoundsTitle">
+          <div class="home-half-head"><div><div class="eyebrow">TEST YOURSELF · 10–45 MIN</div><h2 class="section-title" id="homeRoundsTitle">Sit a full round</h2></div></div>
+          <p class="note">Each round as it really runs, in the order campus rounds usually come.</p>
+          <ol class="round-tiles">${ROUNDS.map(roundTile).join('')}</ol>
+          <p class="note home-technical">Technical or coding round? Case Room does not cover it. <button class="wu-link" id="homeTechnical">See what you can still practise here</button></p>
+        </section>
+        <section class="home-half home-train" aria-labelledby="homeMovesTitle">
+          <div class="home-half-head"><div><div class="eyebrow">TRAIN ONE SKILL · 5 MIN</div><h2 class="section-title" id="homeMovesTitle">Fix one habit at a time</h2></div><button class="wu-link" id="homeMovesHub">See all moves</button></div>
+          <p class="note">A rule, quick picks with the reason after each, then you try it against a clock.</p>
+          <div class="train-groups">${ROUNDS.map(moveGroup).join('')}</div>
+        </section>
+      </div>
       <p class="home-foot note">Free · no account · your answers stay in this browser · dictation may use your browser’s online speech service · optional AI feedback sends your answers to the provider you choose</p>`;
     $('#homePlan').onclick = () => NextRoundTool.open();
     $('#homeTechnical').onclick = () => NextRoundTool.open('technical');
