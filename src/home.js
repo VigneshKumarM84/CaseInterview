@@ -67,7 +67,7 @@
     $('#app').innerHTML = `<section class="home-hero">
         <div><div class="eyebrow">CAMPUS PLACEMENT PRACTICE</div>
           <h1>Get ready for your <em>next round.</em></h1>
-          <p class="lead">Practise each round of a campus placement, from résumé shortlisting to the HR interview. Free, no account, and your answers stay in this browser.</p>
+          <p class="lead">Practise each round of a campus placement, from résumé shortlisting to the HR interview. Free, no account, and your answers stay in this browser unless you turn on optional AI help.</p>
           <div class="actions"><button class="primary" id="homePlan">Plan my prep →</button></div>
           <p class="note">Tell us your next round and how long you have. You get a short plan to start right away.</p></div>
         ${todo.length ? `<section class="home-continue" aria-labelledby="homeContinueTitle"><h2 id="homeContinueTitle">Continue where you left off</h2><ul>${todo.map(t => `<li><button class="home-continue-item" data-continue="${t.id}"><span class="eyebrow">${esc(t.label)}</span><b>${esc(t.title)}</b><span class="note">${esc(t.detail)}</span><span class="home-go" aria-hidden="true">→</span></button></li>`).join('')}</ul></section>`

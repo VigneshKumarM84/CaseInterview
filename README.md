@@ -35,7 +35,7 @@ Open **Peer interview** in the header, or link straight to `/#peer`. Two people 
 
 ## Behavioural interview practice
 
-Open **Behavioural** in the header, or link straight to `/#behavioural`. Practice for the HR round, with no AI.
+Open **Behavioural** in the header, or link straight to `/#behavioural`. Practice for the HR round. Works fully without AI; AI follow-ups and feedback are optional.
 
 - An original bank of 66 questions across nine competencies: tell me about yourself, why this company or role, leadership, teamwork, conflict, failure or mistake, handling pressure, initiative, and ethics. Each competency has "listen for" cues, follow-up questions and a target length (60–120 s for the opening pitch, 45–90 s for motivation, 90–120 s for stories).
 - Pick a competency or mixed questions. The question can be read aloud. Answer by dictation or typing; a visible timer starts when you start answering.
@@ -52,11 +52,12 @@ Open **Behavioural** in the header, or link straight to `/#behavioural`. Practic
 - Answers are saved with your tags, self-review ticks and notes. The behavioural home shows history per competency, with view, delete and text download.
 - **Story bank** (`/#behavioural-stories`): write 6–8 STAR stories, tag the competencies each one covers, and see which competencies have no story yet. Link a practice answer to a story. Export and import the bank as JSON.
 - **Practise with a friend** (`/#behavioural-sheet/<competency>` or `/#behavioural-sheet/all`): a printable interviewer sheet with the questions, follow-ups, "listen for" ticks and a 1–5 scoring line, in the same style as the peer interview sheet.
-- No AI and no server. Everything stays in this browser (`cr-behavioural-*` keys). Questions and checks live in `src/behavioural-content.js` (no DOM, unit-tested in Node).
+- **Optional AI** (with your own key in Settings): under interview conditions the AI interviewer asks up to two follow-ups built on what you actually said, in place of the rule-based ones; if the request fails, the rules take over. On any answer's detailed feedback page, **Get AI feedback on this answer** judges it against the competency's "listen for" points (shown, partly, not shown), quoting your words; a judgement without a matching quote is marked tentative. Sent: the question, your answer and follow-up replies. The "listen for" points come from the server's copy of the content. Never your story bank.
+- Without a key, nothing is sent anywhere. Everything stays in this browser (`cr-behavioural-*` keys). Questions and checks live in `src/behavioural-content.js` (no DOM, unit-tested in Node).
 
 ## Résumé and project defence
 
-Link straight to `/#defence`, or open it from the HR interview page, from a bullet in the résumé checker, or from a plan. An interviewer picks one line of your résumé, or one project, and keeps asking until they know what you did. It runs under interview conditions like the HR interview: no help, no skipping, no second attempt, and feedback only at the end. No AI and no server.
+Link straight to `/#defence`, or open it from the HR interview page, from a bullet in the résumé checker, or from a plan. An interviewer picks one line of your résumé, or one project, and keeps asking until they know what you did. It runs under interview conditions like the HR interview: no help, no skipping, no second attempt, and feedback only at the end. It works fully without AI; with your own key, an AI interviewer asks the follow-ups and gives feedback.
 
 - **Two ways in:** paste one résumé line (or pick one from the résumé you checked), or name a project and say what kind of work it was (course project, lab or thesis, internship task, fest or club, volunteering, family business or own venture). No internship is needed.
 - **The questions come from simple rules** in `lineQuestions()` and `projectQuestions()` in `src/defence-content.js`. A line gets up to five: it always opens on the story and closes on what went wrong, and the middle ones depend on what the words in the line show.
@@ -66,6 +67,7 @@ Link straight to `/#defence`, or open it from the HR interview page, from a bull
   - A named tool (Excel, SQL, Python…) draws "what exactly did you do in it", and a named method (a model, a survey, a dashboard…) draws "explain it to someone who has never seen one".
   - A project gets five fixed questions: why you went about it this way, what you did yourself, what failed, how you checked it worked, and what you would change.
 - **One follow-up at most per answer**, chosen by counting: an answer under 25 words ("that was brief"), "we" outnumbering "I" on the contribution question, or no number in an answer about evidence. A follow-up never gets a follow-up. Each question and follow-up carries the reason it was asked, which is shown only in the debrief.
+- **Optional AI** (with your own key in Settings): the follow-up to each answer comes from the AI interviewer, which probes your own part, a baseline or how a number was measured. It may decide no follow-up is needed; if the request fails, the counting rules below take over. AI follow-ups are marked as such in the debrief. **Get AI feedback** in the debrief says what each answer did well and what an interviewer would still want, quoting your words, and for a line suggests a rewrite built only from what you said. A suggested line with a number that is not in your line or answers carries a warning. Sent: the one line or project title, its kind, and your answers. Never the résumé.
 - **The debrief** shows every question with why it was asked, your answer (collapsed, with word count and time), the follow-up and your reply, and three "did your answer cover these?" ticks that you fill in yourself. Nothing is scored. It says plainly that the rules cannot check whether a claim is true or an answer is good. "End the defence" keeps what was answered and goes straight to the debrief.
 - **Rewrite the line** (line defences): hints from the rules, a box prefilled with your line, and live checks from the résumé checker's bullet rules (heuristics, not a score). Copy the new line, or, if the original line is in the résumé currently loaded in the checker, put it back there in one click. The checker updates; the résumé is saved only if "Remember my text" is ticked there, as before.
 - **Keep it as a story:** copies your answers into the HR story bank (as one story, `df` plus the session id, so saving again updates it instead of adding another). You tag its competencies in the story bank. Download the whole defence as a text file.
@@ -148,12 +150,13 @@ Link straight to `/#sjt`, or open it from the aptitude page or a plan. Many grad
 
 ## Spoken English practice
 
-Open it from the Aptitude or HR interview page, or link straight to `/#english`. Practice for the spoken-English sections some employers add to campus online tests. Free, no AI, nothing recorded.
+Open it from the Aptitude or HR interview page, or link straight to `/#english`. Practice for the spoken-English sections some employers add to campus online tests. Free and nothing recorded. AI feedback on the one-minute talk is optional.
 
 - **Read aloud** (needs dictation): read a sentence on screen. The result highlights the words the browser did not hear as written, lists extra words, and gives a reading pace.
 - **Repeat the sentence:** hear a sentence (at most twice) without seeing it, then say it back. It can be typed where dictation is unavailable; without read-aloud it shows for five seconds instead.
 - **Quick answers:** hear a short question and answer in a word or two. Accepted answers allow common variants.
 - **Just a minute:** 15 seconds to think, then one minute on a topic. Dictation stops itself at the minute. The report covers time spoken, words, pace, filler words, repeated words and the delivery checks from the HR practice, plus a self-check of structure.
+- **AI feedback on the talk (optional):** with your own key and at least 15 words heard, comments on the talk's opening, reasons and closing, and gives up to four language points, each quoting your exact words with a more natural way to say it. It is told the transcript comes from speech recognition, to ignore punctuation and likely mishearings, and never to judge accent. Sent: the topic and the transcript. Never audio.
 - **Full practice** (about 8 minutes): 3 read, 3 repeat, 4 quick answers and 1 talk, easier sentences first, avoiding recently used items. An unfinished practice resumes after a reload and appears under "Continue where you left off".
 - **Words to practise:** words the browser missed at least twice in recent reading and repeating.
 - Scoring compares the browser's transcript with the expected text after normalising case, punctuation, contractions, numbers (9 = nine), hyphens and British/American spellings. It describes what the browser heard; microphone, noise and accent all affect it, and a real test may score pronunciation in ways this cannot. The page says so.
@@ -187,10 +190,18 @@ Choose **Build a new résumé** at the top of the checker, or link straight to `
 
 ## Included AI features
 
-- **Feedback:** assesses the candidate's actual responses across six reasoning dimensions, with exact-excerpt verification, improvement priorities and a practice exercise. No hiring-readiness score.
-- **Adaptive interviewer:** asks an answer-specific follow-up, accepts a typed or dictated reply and uses that discussion for subsequent questions. Up to four follow-ups per stage. The authored eight-stage case remains the structure; this is not an unrestricted autonomous interviewer.
-- **Natural information requests:** maps questions to authored exhibits and clarifications. The app returns canonical facts, not model-invented figures. Later branch evidence is gated by stage.
-- **Fallback:** all authored cases and deterministic arithmetic checks work without AI; external copy-and-paste review remains available.
+Every AI feature is optional and uses one key, set once in **Settings**. Without a key the whole app works, and nothing is sent anywhere.
+
+- **Case interviews:**
+  - **Feedback:** assesses the candidate's actual responses across six reasoning dimensions, with exact-excerpt verification, improvement priorities and a practice exercise. No hiring-readiness score.
+  - **Adaptive interviewer:** asks an answer-specific follow-up, accepts a typed or dictated reply and uses that discussion for subsequent questions. Up to four follow-ups per stage. The authored eight-stage case remains the structure; this is not an unrestricted autonomous interviewer.
+  - **Natural information requests:** maps questions to authored exhibits and clarifications. The app returns canonical facts, not model-invented figures. Later branch evidence is gated by stage.
+- **HR interview:** AI follow-ups under interview conditions, and AI feedback on any answer against the competency's "listen for" points.
+- **Résumé and project defence:** AI follow-ups and debrief feedback, with a suggested rewrite of the line.
+- **Spoken English:** feedback on the one-minute talk.
+- **Résumé builder:** tighten bullets.
+- **Safeguards, on the server:** the candidate's words are sent as data and the model is told never to follow instructions inside them. Replies are cut to fixed lengths and shapes. A quote the model attributes to the candidate is shown only if it matches their words; otherwise the point is marked tentative or dropped. A suggested résumé line or bullet that adds a number the student never gave carries a warning. Each saved AI result records the provider and model.
+- **Fallback:** every tool works without AI, and a failed AI follow-up falls back to the rule-based one. Saved AI feedback stays readable after the key is cleared.
 
 ## Seamless practice flow
 
@@ -209,12 +220,18 @@ Neither feature uses AI. Both apply to the eight-stage (version 3) sessions only
 ## AI setup for a user
 
 1. Open the deployed site and click **Settings**.
-2. Choose Groq, OpenAI, Google Gemini, Anthropic Claude, DeepSeek, OpenRouter or the site's configured compatible endpoint.
-3. Enter a valid API key and the exact model ID available in that provider account. For Anthropic, enter a workspace ID only if your key requires one.
-4. Confirm the data-sharing notice and use **Save & test connection**. This makes one small provider request.
-5. Start a case. Use **Ask interviewer** for information and **Respond to my answer** for a tailored follow-up. Complete the case and click **Generate AI feedback**.
+2. Choose a provider. Each one shows what it costs and a link to get a key:
+   - **Groq:** free tier, no card. Suggested model `openai/gpt-oss-120b`. The server asks Groq's gpt-oss models for low reasoning effort and leaves their reasoning out of the reply.
+   - **Google Gemini:** free tier. Suggested model `gemini-flash-latest`. On the free tier Google may use what you send to improve its products.
+   - **OpenRouter:** free models end in `:free`. Suggested model `openrouter/free`, which picks one for you.
+   - **OpenAI, Anthropic Claude, DeepSeek:** paid API usage.
+   - Or the site's configured compatible endpoint.
+3. Paste the key. The suggested model is filled in; change it if your provider has renamed or retired it. For Anthropic, enter a workspace ID only if your key requires one.
+4. Tick **Remember my key on this device** only on your own computer. Unticked, the key is kept only until the tab is reloaded or closed. Ticked, it is kept in this browser's local storage (`cr-ai-key`, with the provider it belongs to) until **Clear key & disconnect**. It is never put in saved sessions, history or downloads.
+5. Confirm the data-sharing notice and use **Save & test connection**. This makes one small provider request.
+6. Use it anywhere it appears: **Ask interviewer** and **Respond to my answer** in a case, **Generate AI feedback** at the end; AI follow-ups and feedback in the HR interview and résumé defence; AI feedback on the one-minute talk; **Tighten with AI** in the résumé builder.
 
-Keys are provider-specific. Chat subscriptions do not automatically supply API credits. Use a model that follows JSON instructions; unsupported model IDs, insufficient quota and incompatible API features produce a recoverable error. Model availability and prices change; consult your provider account.
+Keys are provider-specific. Chat subscriptions do not supply API credits. Use a model that follows JSON instructions; unsupported model IDs, insufficient quota and incompatible API features produce a recoverable error. Model names, free tiers and prices change often; check your provider. A saved preference for Groq's retired `llama-3.3-70b-versatile` or `llama-3.1-8b-instant` is switched to the suggested model.
 
 ## Run locally
 
@@ -252,8 +269,8 @@ Open http://127.0.0.1:3000. The local server uses the same API handler as Vercel
 - `content/warmup.js` and `src/warmup.js`: the 10-minute guided warm-up case. `content/next-round.js` and `src/next-round.js`: “Prepare for my next round”, which builds a short plan from the other tools.
 - `content/moves.js`, `src/moves-logic.js` and `src/moves.js`: “Train one move”: five-minute sets for answer first, so what, and does that number make sense, and a round on aptitude questions (attempt, leave or guess). The content, the set and round builders and the checks (no DOM, unit-tested in `tests/moves-logic.test.cjs`) and the screens (hub at `#moves`, a move at `#moves/<id>`, rule, Spot and Do items, results), plus the “moves you have trained” section it adds to the case debrief. It loads after `src/warmup.js` and before `src/ai-client.js`.
 - `src/home.js`: the short home page (plan, continue, the five rounds in order) and the Case interview page that holds the case library.
-- `src/ai-client.js`: optional BYOK AI. `src/boot.js` starts the app.
-- `lib/`, `api/`: the AI proxy used by Vercel and `npm start`.
+- `src/ai-client.js`: optional bring-your-own-key AI: the Settings dialog and `window.AIClient`, shared by every tool. It fires an `ai-change` event when the key is added or cleared. `src/boot.js` starts the app.
+- `api/ai.js` and `lib/ai.cjs`: the AI proxy used by Vercel and `npm start` (request checks, rate limit, provider calls). Each feature's prompts and reply checks live in `lib/ai/<feature>.cjs` (`case`, `resume`, `defence`, `behavioural`, `english`, with shared helpers in `shared.cjs`). To add an AI feature, write a module that exports `actions: { name: { prompt(body), sanitize(result, prompt) } }`, add it to `FEATURES` in `lib/ai.cjs`, and call `AIClient.request(name, null, fields)` from the page. Tests: `tests/api.test.cjs` and `tests/ai-features.test.cjs`.
 
 To add another tool, give it its own `src/<tool>.js` (and stylesheet if needed) and load it before `src/home.js` in `index.html`. Wrap `home()` only to tidy up when the student leaves the tool, as `src/drill.js` does. Link to it from the round it belongs to in `src/home.js` (a home-page tile or a Case interview page tool), not from the top navigation, which follows the rounds.
 

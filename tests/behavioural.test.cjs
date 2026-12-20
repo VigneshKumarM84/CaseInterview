@@ -191,3 +191,72 @@ test('does not interfere with case sessions, the maths drill or peer interviews'
   f.$('privacy').click();assert(f.$('modalContent').textContent.includes('Behavioural practice'));
   assert.deepEqual(f.errors,[]);
 }finally{f.dom.window.close()}});
+
+/* ---------- Optional AI: follow-ups under interview conditions, and feedback on one answer ---------- */
+const {settle}=require('./dom.cjs');
+function mockAi(f,{on=true,reply}={}){const calls=[];f.w.AIClient={enabled:()=>on,openSettings(){f.w.__settings=(f.w.__settings||0)+1},cancel(){},request:async(action,session,fields)=>{calls.push({action,session,fields:JSON.parse(JSON.stringify(fields))});return reply(action,fields,calls.length)}};return calls}
+const strictAnswer=async(f,t)=>{input(f,f.$('bhAnswer'),t);f.$('bhFinish').click();await settle()};
+const FB={summary:'A clear story.',points:[{point:'Own role',verdict:'shown',quote:'I listed forty businesses',tentative:false,tip:''},{point:'Result',verdict:'partly',quote:'',tentative:true,tip:'Give a number.'}],improvements:['Open with the result.']};
+
+test('AI follow-ups: no key leaves interview conditions unchanged and sends nothing',async()=>{const f=fixture();try{
+  const calls=mockAi(f,{on:false,reply:()=>assert.fail('no request')});
+  f.run("Behavioural.startSet('mixed',3,{strict:true})");await strictAnswer(f,STORY_ANSWER);
+  assert.equal(calls.length,0);assert(f.run('Behavioural.state().set.plan.length')>0);assert(f.run('Behavioural.state().set.plan').every(p=>!p.ai));
+  assert.deepEqual(f.errors,[]);
+}finally{f.dom.window.close()}});
+
+test('AI follow-ups: two are asked, the second sees the first, an empty question ends them, and they survive reload',async()=>{const f=fixture(),g=fixture();let h;try{
+  const calls=mockAi(f,{reply:(a,fl,n)=>({result:n===1?{question:'What exactly did you say to the sponsor?',why:'The pitch itself is missing.'}:n===2?{question:'How do you know it worked?',why:'No evidence of the result.'}:{question:'',why:''},provider:'p',model:'m'})});
+  f.run("Behavioural.startSet('mixed',2,{strict:true})");
+  input(f,f.$('bhAnswer'),STORY_ANSWER);f.$('bhFinish').click();assert.equal(f.$('bhFinish').disabled,true);assert.match(f.$('flowHint').textContent,/The interviewer is thinking…/);f.$('bhFinish').click();
+  await settle();
+  assert.equal(calls.length,1);assert.equal(calls[0].action,'behavioural-followup');assert.deepEqual(calls[0].fields.followUps,[]);assert.equal(calls[0].fields.answer,STORY_ANSWER);
+  assert.equal(f.$('bhPrompt').textContent,'What exactly did you say to the sponsor?');
+  await strictAnswer(f,'I said stall space would reach students.');
+  assert.equal(calls.length,2);assert.deepEqual(calls[1].fields.followUps,[{question:'What exactly did you say to the sponsor?',answer:'I said stall space would reach students.'}]);
+  assert.equal(f.$('bhPrompt').textContent,'How do you know it worked?');
+  await strictAnswer(f,'Ticket sales doubled.');
+  assert.equal(calls.length,2,'two AI follow-ups at most');assert.equal(f.run('Behavioural.state().set.index'),1,'moved to the next question');
+  const a=f.run('Behavioural.state().attempts[0]');assert.equal(a.followUps.length,2);assert(a.followUps.every(x=>x.ai===true&&x.rule==='ai'));
+  // An empty question ends the follow-ups (third call returns empty).
+  await strictAnswer(f,STORY_ANSWER);assert.equal(calls.length,3);assert.equal(f.run('Behavioural.state().set.over'),true);assert.equal(f.run('Behavioural.state().attempts[0].followUps.length'),0);
+  // Reload keeps the flag; the debrief and feedback say who asked.
+  g.w.localStorage.clear();for(const [k,v] of Object.entries(storageOf(f)))g.w.localStorage.setItem(k,v);
+  h=fixture({url:'https://case.example/#behavioural',storage:storageOf(f)});const kept=h.run('Behavioural.state().attempts.find(x=>x.followUps.length)');assert(kept.followUps.every(x=>x.ai===true));
+  h.run(`Behavioural.feedback('${kept.id}')`);assert.match(h.w.document.querySelector('#app').textContent,/Asked by the AI interviewer: The pitch itself is missing\./);assert(!/Why it was asked/.test(h.w.document.querySelector('#app').textContent));
+  assert.deepEqual([...f.errors,...h.errors],[]);
+}finally{f.dom.window.close();g.dom.window.close();h?.dom.window.close()}});
+
+test('AI follow-ups: an error before any follow-up falls back to the rule follow-ups',async()=>{const f=fixture();try{
+  mockAi(f,{reply:()=>{throw Error('The provider said no.')}});
+  f.run("Behavioural.startSet('mixed',2,{strict:true})");await strictAnswer(f,'It was fine.');
+  assert(f.run('Behavioural.state().set.plan.length')>0);assert(f.run('Behavioural.state().set.plan').every(p=>!p.ai));assert.equal(f.run('Behavioural.state().draft.follow'),1);
+  assert.match(text(f)+f.w.document.body.textContent,/AI follow-up unavailable: The provider said no\. Using the built-in follow-ups\./);
+  assert.deepEqual(f.errors,[]);
+}finally{f.dom.window.close()}});
+
+test('AI feedback: renders, escapes, flags tentative points, saves, goes stale on edit and stays readable without a key',async()=>{const f=fixture();try{
+  const calls=mockAi(f,{reply:()=>({result:{...FB,summary:'<img src=x onerror=alert(1)> Good.'},provider:'prov',model:'mod'})});
+  f.run("Behavioural.ask('leadership')");input(f,f.$('bhAnswer'),STORY_ANSWER);f.$('bhFinish').click();f.$('bhDetail').click();
+  assert.equal(f.$('bhAiGet').textContent,'Get AI feedback on this answer');f.$('bhAiGet').click();await settle();
+  assert.equal(calls.length,1);assert.equal(calls[0].action,'behavioural-feedback');assert.equal(calls[0].fields.answer,STORY_ANSWER);assert.deepEqual(calls[0].fields.followUps,[]);
+  const box=f.$('bhAi');assert.equal(box.querySelector('img'),null,'HTML in AI text is escaped');assert(box.textContent.includes('<img src=x onerror=alert(1)>'));
+  assert.match(box.textContent,/Shown/);assert.match(box.textContent,/“I listed forty businesses”/);assert.match(box.textContent,/No exact quote found in your answer\. Treat this as tentative\./);assert.match(box.textContent,/Improvements/);assert.match(box.textContent,/prov · mod/);assert.match(box.textContent,/AI feedback can be wrong/);
+  assert.equal(f.$('bhAiGet').textContent,'Get new AI feedback');assert(!/earlier version/.test(box.textContent));
+  const saved=f.run('Behavioural.state().attempts[0].ai');assert.equal(saved.provider,'prov');assert.equal(saved.result.points.length,2);assert.equal(JSON.parse(f.w.localStorage.getItem('cr-behavioural-attempts'))[0].ai.model,'mod');
+  input(f,f.$('bhEdit'),STORY_ANSWER+' Extra.');assert.match(f.$('bhAi').textContent,/This feedback was for an earlier version of your transcript\./);
+  // The download carries it.
+  let body;f.w.HTMLAnchorElement.prototype.click=function(){};const orig=f.w.Blob;f.w.Blob=function(parts){body=parts.join('');return new orig(parts)};f.$('bhDownload').click();assert.match(body,/AI FEEDBACK \(prov · mod/);
+  // Without a key the saved feedback is collapsed.
+  f.w.AIClient.enabled=()=>false;f.w.dispatchEvent(new f.w.Event('ai-change'));
+  const d=f.$('bhAi').querySelector('details');assert(d&&!d.open);assert.equal(d.querySelector('summary').textContent,'Saved AI feedback');assert.equal(f.$('bhAiGet'),null);
+  assert.deepEqual(f.errors,[]);
+}finally{f.dom.window.close()}});
+
+test('AI on the HR home: a hint with an Open Settings button without a key, a status line with one',()=>{const f=fixture();try{
+  f.w.AIClient={enabled:()=>false,openSettings(){f.w.__settings=(f.w.__settings||0)+1},cancel(){},request:async()=>assert.fail('x')};
+  f.run('Behavioural.open()');assert.match(text(f),/Optional: add your own API key in Settings to get AI follow-up questions and feedback\. Free keys work\./);assert(!/No AI/.test(text(f)));
+  f.$('bhAiSettings').click();assert.equal(f.w.__settings,1);
+  f.w.AIClient.enabled=()=>true;f.w.dispatchEvent(new f.w.Event('ai-change'));assert.match(text(f),/AI follow-ups \(interview conditions\) and AI feedback are on\./);assert.equal(f.$('bhAiSettings'),null);
+  assert.deepEqual(f.errors,[]);
+}finally{f.dom.window.close()}});

@@ -152,3 +152,10 @@
 .bh-asked .transcript{margin:8px 0 4px}
 .bh-guess .selfcheck{display:flex;gap:8px;align-items:flex-start;padding:6px 0;font-weight:400}
 .bh-guess .selfcheck input{margin:4px 0 0;flex-shrink:0;accent-color:var(--green)}
+.bh-ai-note{margin-top:6px}
+.bh-ai-points{list-style:none;padding:0;margin:12px 0}
+.bh-ai-points li{margin:10px 0;padding-left:12px;border-left:3px solid #d8dccf}
+.bh-ai-points .transcript,.bh-ai-points .note{margin:4px 0}
+.bh-ai-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;background:#eef0e6}
+.bh-ai-shown{border-left-color:#7da05a}.bh-ai-partly{border-left-color:#d6a43a}.bh-ai-not-shown{border-left-color:#c26a5a}
+.bh-ai-stale{padding:8px 12px;border-radius:8px;background:#fbf1dc;border:1px solid #ecd9a8}
