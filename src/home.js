@@ -13,8 +13,8 @@
   function setHash(h) { try { window.history.replaceState(null, '', location.pathname + location.search + (h || '')); } catch { /* file:// or sandboxed frames */ } }
 
   /* ---------- The rounds, in the order a campus process usually runs ---------- */
-  /* The home page splits on intent: "Assess yourself" opens a round as it really runs; "Train one skill" lists the
-     five-minute Moves under the same round names. `moves` puts every move under exactly one round. */
+  /* The home page lists the rounds as one table: each row opens the round as it really runs ("Assess yourself") and
+     lists that round's five-minute Moves beside it ("Train one skill"). `moves` puts every move under exactly one round. */
   const ROUNDS = [
     { id: 'resume', n: 1, title: 'Résumé shortlisting', text: 'Check every bullet, see missing job-description keywords, or build a clean one-page résumé.', moves: ['put-a-number'], open: () => ResumeTool.open() },
     { id: 'aptitude', n: 2, title: 'Online aptitude test', text: 'Quant, logical, verbal and pseudocode practice with worked solutions, timed mock tests, situational judgement and spoken English.', moves: ['triage'], open: () => Aptitude.open() },
@@ -25,7 +25,7 @@
   const moveOf = id => MovesContent.MOVES.find(m => m.id === id);
   const roundTile = r => `<li><button class="round-tile" data-round="${r.id}" id="round-${r.id}"><span class="round-n" aria-hidden="true">${r.n}</span><span class="round-body"><b>${esc(r.title)}</b>${r.tag ? `<span class="round-tag">${esc(r.tag)}</span>` : ''}<span class="note">${esc(r.text)}</span></span><span class="home-go" aria-hidden="true">→</span></button></li>`;
   const moveButton = id => { const m = moveOf(id), ready = MovesTool.statusLine(id).startsWith('Ready'); return `<li><button class="home-move${ready ? ' ready' : ''}" id="homeMove-${m.id}"><b>${esc(m.title)}</b><span class="note">${ready ? '<span aria-hidden="true">✓ </span>' : ''}${esc(MovesTool.statusLine(id))}</span></button></li>`; };
-  const moveGroup = r => `<h3 class="home-move-group-title">${esc(r.title)}</h3><ul class="home-move-list">${r.moves.map(moveButton).join('')}</ul>`;
+  const roundRow = r => `<li class="round-row">${roundTile(r).replace(/^<li>|<\/li>$/g, '')}<div class="round-moves"><span class="round-moves-label">Train one skill · 5 min</span><ul class="home-move-list">${r.moves.map(moveButton).join('')}</ul></div></li>`;
 
   /* ---------- Unfinished work, from each tool's saved state ---------- */
   function unfinished() {
@@ -65,7 +65,7 @@
     leaveTool(); view = 'home'; setHash(''); window.scrollTo(0, 0);
     const todo = unfinished();
     $('#app').innerHTML = `<section class="home-hero">
-        <div><div class="eyebrow">CAMPUS PLACEMENT PRACTICE</div>
+        <div><div class="eyebrow">FROM RÉSUMÉ TO HR INTERVIEW</div>
           <h1>Get ready for your <em>next round.</em></h1>
           <p class="lead">Practise each round of a campus placement, from résumé shortlisting to the HR interview. Free, no account, and your answers stay in this browser unless you turn on optional AI help.</p>
           <div class="actions"><button class="primary" id="homePlan">Plan my prep →</button></div>
@@ -73,28 +73,16 @@
         ${todo.length ? `<section class="home-continue" aria-labelledby="homeContinueTitle"><h2 id="homeContinueTitle">Continue where you left off</h2><ul>${todo.map(t => `<li><button class="home-continue-item" data-continue="${t.id}"><span class="eyebrow">${esc(t.label)}</span><b>${esc(t.title)}</b><span class="note">${esc(t.detail)}</span><span class="home-go" aria-hidden="true">→</span></button></li>`).join('')}</ul></section>`
           : `<section class="home-how" aria-label="How it works"><ol><li><b>Tell us your next round</b><span>From your placement notice, or “I don’t know yet”.</span></li><li><b>Assess yourself, or train one skill</b><span>Sit a full round, or spend five minutes on one habit.</span></li><li><b>See what to fix</b><span>Worked answers and examples after every attempt.</span></li></ol></section>`}
       </section>
-      <div class="home-split">
-        <div class="home-jump" role="group" aria-label="Choose how to practise"><button id="homeJumpAssess"><b>Assess yourself</b><span class="note">A full round</span></button><button id="homeJumpTrain"><b>Train one skill</b><span class="note">Five minutes</span></button></div>
-        <section class="home-half home-rounds" aria-labelledby="homeRoundsTitle">
-          <div class="eyebrow">ASSESS YOURSELF · 10–45 MIN</div><h2 class="section-title" id="homeRoundsTitle">Sit a round as it really runs</h2>
-          <p class="note">Timed tests, full cases and interviews, in the order campus rounds usually come. See where you stand.</p>
-          <ol class="round-tiles">${ROUNDS.map(roundTile).join('')}</ol>
-          <p class="note home-technical">Technical or coding round? Case Room does not cover it. <button class="wu-link" id="homeTechnical">See what you can still practise here</button></p>
-        </section>
-        <section class="home-half home-moves" aria-labelledby="homeMovesTitle">
-          <div class="row"><div><div class="eyebrow">TRAIN ONE SKILL · 5 MIN</div><h2 class="section-title" id="homeMovesTitle">Fix one habit at a time</h2></div><button class="wu-link" id="homeMovesHub">See all moves</button></div>
-          <p class="note">A rule, quick picks with the reason after each, then you try it against a clock.</p>
-          ${ROUNDS.map(moveGroup).join('')}
-        </section>
-      </div>
+      <section class="home-rounds" aria-labelledby="homeRoundsTitle">
+        <div class="home-rounds-head"><div><div class="eyebrow">THE FIVE ROUNDS, IN THE ORDER THEY USUALLY COME</div><h2 class="section-title" id="homeRoundsTitle">Sit a round in full, or train one skill</h2></div><button class="wu-link" id="homeMovesHub">See all moves</button></div>
+        <div class="round-cols" aria-hidden="true"><span>Assess yourself · 10–45 min</span><span>Train one skill · 5 min</span></div>
+        <ol class="round-rows">${ROUNDS.map(roundRow).join('')}</ol>
+        <p class="note home-technical">Technical or coding round? Case Room does not cover it. <button class="wu-link" id="homeTechnical">See what you can still practise here</button></p>
+      </section>
       <p class="home-foot note">Free · no account · your answers stay in this browser · dictation may use your browser’s online speech service · optional AI feedback sends your answers to the provider you choose</p>`;
     $('#homePlan').onclick = () => NextRoundTool.open();
     $('#homeTechnical').onclick = () => NextRoundTool.open('technical');
     $('#homeMovesHub').onclick = () => MovesTool.open();
-    // On a phone the two halves stack, so these take you to either one; on wider screens they are hidden.
-    const jump = id => { const h = $('#' + id); h.closest('section').scrollIntoView({ block: 'start' }); h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); };
-    $('#homeJumpAssess').onclick = () => jump('homeRoundsTitle');
-    $('#homeJumpTrain').onclick = () => jump('homeMovesTitle');
     MovesContent.MOVES.forEach(m => { $('#homeMove-' + m.id).onclick = () => MovesTool.openMove(m.id); });
     document.querySelectorAll('[data-round]').forEach(b => b.onclick = () => ROUNDS.find(r => r.id === b.dataset.round).open());
     document.querySelectorAll('[data-continue]').forEach(b => b.onclick = () => todo.find(t => t.id === b.dataset.continue).go());
@@ -116,11 +104,18 @@
     tools.forEach(t => { $('#caseTool-' + t.id).onclick = t.go; });
   };
 
-  /* ---------- Navigation: in round order, with the current page marked ---------- */
-  const NAV = { homeNav: ['home', 'gd', 'moves'], planNav: ['next-round'], resumeNav: ['resume', 'resume-build'], aptitudeNav: ['aptitude', 'english', 'sjt'], casesNav: ['cases', 'session', 'report', 'warmup', 'drill', 'peer'], behaviouralNav: ['behavioural', 'defence'], historyNav: ['history'] };
-  function markNav() { for (const [id, views] of Object.entries(NAV)) { const b = document.getElementById(id); if (b) { if (views.includes(view)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); } } }
+  /* ---------- Navigation: the five rounds in order, between the planner and Train one skill, with the current page marked ---------- */
+  const NAV = { homeNav: ['home'], gdNav: ['gd'], movesNav: ['moves'], planNav: ['next-round'], resumeNav: ['resume', 'resume-build'], aptitudeNav: ['aptitude', 'english', 'sjt'], casesNav: ['cases', 'session', 'report', 'warmup', 'drill', 'peer'], behaviouralNav: ['behavioural', 'defence'], historyNav: ['history'] };
+  function markNav() {
+    for (const [id, views] of Object.entries(NAV)) { const b = document.getElementById(id); if (b) { if (views.includes(view)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); } }
+    // On a phone the tab strip scrolls sideways: keep the current tab in sight.
+    const now = document.querySelector('nav.tabs [aria-current=page]'), strip = now && now.parentElement;
+    if (strip && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = Math.max(0, now.offsetLeft - (strip.clientWidth - now.offsetWidth) / 2);
+  }
   $('#planNav').onclick = () => NextRoundTool.open();
   $('#casesNav').onclick = () => casesPage();
+  $('#gdNav').onclick = () => GDTool.open();
+  $('#movesNav').onclick = () => MovesTool.open();
   new MutationObserver(markNav).observe($('#app'), { childList: true });
 
   window.HomePage = { rounds: ROUNDS, unfinished };

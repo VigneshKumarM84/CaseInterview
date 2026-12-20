@@ -8,7 +8,7 @@ test('the home page is short: a plan button and five rounds in order, with no ca
     assert.equal(f.run('view'), 'home');
     assert.equal(doc(f).querySelectorAll('#app [data-start]').length, 0, 'cases are not listed on the home page');
     assert.equal(f.$('library'), null);
-    assert.equal(doc(f).querySelectorAll('#app button').length, 19, 'plan, the two phone-only jump buttons, five rounds, the technical-round link, nine moves and the link to all moves');
+    assert.equal(doc(f).querySelectorAll('#app button').length, 17, 'plan, five rounds, the technical-round link, nine moves and the link to all moves');
     assert.equal(f.$('homePlan').textContent, 'Plan my prep →'); assert(f.$('homePlan').classList.contains('primary'));
     assert.deepEqual([...doc(f).querySelectorAll('.round-tile b')].map(b => b.textContent),
       ['Résumé shortlisting', 'Online aptitude test', 'Group discussion', 'Case or guesstimate interview', 'HR interview']);
@@ -66,9 +66,9 @@ test('an unfinished group discussion is listed under Continue and goes straight 
   } finally { f.dom.window.close(); }
 });
 
-test('the navigation follows the rounds and marks where you are', () => {
+test('the navigation lists the five rounds in order and marks where you are', () => {
   const f = fixture(); let g; try {
-    assert.deepEqual([...doc(f).querySelectorAll('nav button')].map(b => b.id).slice(0, 7), ['homeNav', 'planNav', 'resumeNav', 'aptitudeNav', 'casesNav', 'behaviouralNav', 'historyNav']);
+    assert.deepEqual([...doc(f).querySelectorAll('nav button')].map(b => b.id).slice(0, 9), ['homeNav', 'planNav', 'resumeNav', 'aptitudeNav', 'gdNav', 'casesNav', 'behaviouralNav', 'movesNav', 'historyNav']);
     const settle = () => new Promise(r => setTimeout(r, 0));
     return (async () => {
       await settle(); assert.deepEqual(current(f), ['homeNav']);
@@ -77,7 +77,8 @@ test('the navigation follows the rounds and marks where you are', () => {
       f.$('caseTool-drill').click(); await settle(); assert.deepEqual(current(f), ['casesNav'], 'the drill belongs to the case round');
       f.$('behaviouralNav').click(); await settle(); assert.deepEqual(current(f), ['behaviouralNav']);
       f.$('historyNav').click(); await settle(); assert.deepEqual(current(f), ['historyNav']);
-      f.run('GDTool.open()'); await settle(); assert.deepEqual(current(f), ['homeNav'], 'the group discussion has no nav button of its own, so Home stays marked');
+      f.$('gdNav').click(); await settle(); assert.deepEqual(current(f), ['gdNav']); assert.equal(f.run('view'), 'gd');
+      f.$('movesNav').click(); await settle(); assert.deepEqual(current(f), ['movesNav']); assert.equal(f.run('view'), 'moves'); assert.equal(f.w.location.hash, '#moves');
       doc(f).querySelector('.brand').click(); await settle(); assert.deepEqual(current(f), ['homeNav']); assert.equal(f.run('view'), 'home');
       g = fixture({ url: 'https://case.example/#cases' }); assert.equal(g.run('view'), 'cases'); assert(g.$('library'));
       assert.deepEqual(f.errors, []); assert.deepEqual(g.errors, []);
