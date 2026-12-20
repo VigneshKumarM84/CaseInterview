@@ -13,6 +13,7 @@ test('the home page is short: a plan button and five rounds in order, with no ca
     assert.deepEqual([...doc(f).querySelectorAll('.round-tile b')].map(b => b.textContent),
       ['Résumé shortlisting', 'Online aptitude test', 'Group discussion', 'Case or guesstimate interview', 'HR interview']);
     assert(doc(f).querySelector('.home-how'), 'a new visitor sees how it works instead of an empty Continue list');
+    assert.deepEqual([...doc(f).querySelectorAll('#app h2')].map(h => h.textContent), ['Sit a full round', 'Fix one habit at a time'], 'two sections: test yourself, then train one skill');
     assert.equal(doc(f).querySelector('.home-continue'), null);
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
@@ -44,6 +45,7 @@ test('"Continue where you left off" lists unfinished work and goes straight back
     f.$('homeNav').click();
     const items = [...doc(f).querySelectorAll('[data-continue]')].map(b => b.dataset.continue);
     assert.deepEqual(items, ['case', 'aptitude', 'plan']); assert.equal(doc(f).querySelector('.home-how'), null);
+    assert.equal(doc(f).querySelector('.home-continue').nextElementSibling, doc(f).querySelector('.home-split'), 'the Continue strip sits between the top band and the two halves');
     assert.match(doc(f).querySelector('[data-continue=case]').textContent, /The disappearing margin.*Stage 1 of 8/s);
     assert.match(doc(f).querySelector('[data-continue=aptitude]').textContent, /Timed mock test.*Question 1 of 15/s);
     doc(f).querySelector('[data-continue=case]').click(); assert.equal(f.run('view'), 'session'); assert.equal(f.$('lrAnswer').value, 'Half-written answer');
