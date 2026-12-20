@@ -140,3 +140,47 @@ test('spoken English is reachable from the Aptitude and HR pages and does not to
     f.$('homeNav').click(); assert.equal(f.w.location.hash, ''); assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
 });
+
+/* ---------- Optional AI feedback on the talk ---------- */
+const TALK = 'Cash is simple but digital payments are faster and they keep a record of every single payment I make each day.';
+const aiFake = (over = {}) => ({ enabled: () => true, openSettings() { this.opened = (this.opened || 0) + 1; }, cancel() {}, calls: [], async request(action, s, extra) { this.calls.push({ action, extra }); return { result: { summary: 'Clear <img src=x onerror=alert(1)> talk.', structure: { opening: 'Clear view.', reasons: 'Two reasons.', closing: 'No closing.' }, language: [{ quote: 'every single payment', better: 'every payment', why: 'Shorter.' }], nextTime: 'End with your view.' }, provider: 'prov', model: 'mod' }; }, ...over });
+const talkResult = (f, words = TALK) => { f.run("EnglishTool.start('jam')"); input(f, f.$('enHeard'), words); f.$('enCheck').click(); };
+
+test('AI feedback: without a key there is no panel and no request, and the home page points to Settings', () => {
+  const f = fixture(); try {
+    f.w.AIClient = aiFake({ enabled: () => false, request: async () => assert.fail('no request') });
+    f.run('EnglishTool.open()'); assert.match(text(f), /Optional: add your own API key in Settings/); f.$('enAiSettings').click(); assert.equal(f.w.AIClient.opened, 1);
+    talkResult(f); assert.equal(f.$('enAi'), null); assert(!text(f).includes('AI feedback on your talk'));
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('AI feedback: the result is requested with topic and transcript, escaped, saved and survives a reload', async () => {
+  const f = fixture(); let g; try {
+    const ai = f.w.AIClient = aiFake(); talkResult(f);
+    assert.equal(f.$('enAi').textContent, 'Get AI feedback'); f.$('enAi').click(); await settle();
+    assert.equal(ai.calls.length, 1); assert.equal(ai.calls[0].action, 'english-talk'); assert.equal(ai.calls[0].extra.transcript, TALK); assert(ai.calls[0].extra.topic.length > 3);
+    assert.match(text(f), /“every single payment” → every payment/); assert.match(text(f), /prov · mod/); assert.match(text(f), /does not judge your accent/);
+    assert.equal(q(f, '#enAiOut img'), null, 'HTML in the summary is escaped'); assert.match(text(f), /<img src=x/);
+    assert.equal(f.$('enAi').textContent, 'Get new AI feedback');
+    const saved = plain(f, 'EnglishTool.state().history[0].ai'); assert.equal(saved.provider, 'prov'); assert.equal(saved.result.language[0].better, 'every payment');
+    g = fixture({ storage: storageOf(f) }); g.w.AIClient = aiFake(); assert.equal(plain(g, 'EnglishTool.state().history[0].ai.model'), 'mod');
+    g.run('EnglishTool.start("jam")'); assert(g.$('enHeard'));
+    f.$('enNext').click(); assert.match(text(f), /AI feedback saved/);
+    assert.deepEqual([...f.errors, ...g.errors], []);
+  } finally { f.dom.window.close(); g?.dom.window.close(); }
+});
+
+test('AI feedback: a short talk sends nothing, errors show their message, saved feedback is collapsed without a key', async () => {
+  const f = fixture(); try {
+    const ai = f.w.AIClient = aiFake({ request: async () => assert.fail('no request') }); talkResult(f, 'Just a few words here.');
+    assert.equal(f.$('enAi'), null); assert.match(text(f), /Speak for at least 15 words to get AI feedback\./);
+    f.run("EnglishTool.start('jam')"); input(f, f.$('enHeard'), TALK); f.$('enCheck').click();
+    ai.request = async () => { throw new Error('The provider said no.'); };
+    f.$('enAi').click(); await settle(); assert.equal(f.$('enAiStatus').textContent, 'The provider said no.'); assert.equal(f.$('enAi').disabled, false);
+    ai.request = aiFake().request.bind(ai); f.$('enAi').click(); await settle(); assert.match(text(f), /prov · mod/);
+    ai.enabled = () => false; f.w.dispatchEvent(new f.w.Event('ai-change'));
+    const d = q(f, 'details.en-ai'); assert(d, 'saved feedback in a details'); assert.equal(d.open, false); assert.equal(f.$('enAi'), null);
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});

@@ -1,6 +1,7 @@
 /* Spoken English practice: read aloud, repeat a sentence, quick answers and a one-minute talk, in the style of the
-   spoken-English sections some employers use in campus hiring. No AI and no recording: the browser's own speech
-   recognition turns speech into text, and EnglishCheck compares that text with what was expected. Uses core.js
+   spoken-English sections some employers use in campus hiring. No recording: the browser's own speech recognition
+   turns speech into text, and EnglishCheck compares that text with what was expected. AI feedback on the one-minute
+   talk is optional (the student's own API key) and sends only the topic and the transcript, never audio. Uses core.js
    helpers and speak()/stopMedia()/stopVoice()/attachDictation()/dictationLang()/flowBar()/nudge() from cases.js.
    Transcripts and results stay in this browser under cr-english-* keys. */
 (() => {
@@ -21,7 +22,13 @@
       accuracy: fin(h.accuracy) && h.accuracy >= 0 && h.accuracy <= 100 ? h.accuracy : null, correct: typeof h.correct === 'boolean' ? h.correct : null,
       wpm: fin(h.wpm) && h.wpm > 0 && h.wpm < 1000 ? h.wpm : null, words: fin(h.words) && h.words >= 0 ? h.words : 0, seconds: fin(h.seconds) && h.seconds >= 0 ? h.seconds : null,
       fillers: fin(h.fillers) && h.fillers >= 0 ? h.fillers : null, voiced: !!h.voiced,
-      pauses: isObj(h.pauses) && Number.isInteger(h.pauses.count) && h.pauses.count >= 0 && fin(h.pauses.longest) ? { count: h.pauses.count, longest: h.pauses.longest } : null, missed: Array.isArray(h.missed) ? h.missed.filter(w => typeof w === 'string').map(w => w.slice(0, 40)).slice(0, 40) : [] };
+      pauses: isObj(h.pauses) && Number.isInteger(h.pauses.count) && h.pauses.count >= 0 && fin(h.pauses.longest) ? { count: h.pauses.count, longest: h.pauses.longest } : null, missed: Array.isArray(h.missed) ? h.missed.filter(w => typeof w === 'string').map(w => w.slice(0, 40)).slice(0, 40) : [], ai: cleanAi(h.ai) };
+  }
+  function cleanAi(a) {
+    const r = isObj(a) && isObj(a.result) ? a.result : null; if (!r || !str(r.summary, 600).trim() || !fin(a.at)) return null;
+    const st = isObj(r.structure) ? r.structure : {};
+    return { provider: str(a.provider, 60), model: str(a.model, 100), at: a.at, result: { summary: str(r.summary, 600), structure: { opening: str(st.opening, 300), reasons: str(st.reasons, 300), closing: str(st.closing, 300) },
+      language: (Array.isArray(r.language) ? r.language : []).filter(x => isObj(x) && str(x.quote, 300) && str(x.better, 300)).slice(0, 4).map(x => ({ quote: str(x.quote, 300), better: str(x.better, 300), why: str(x.why, 300) })), nextTime: str(r.nextTime, 300) } };
   }
   function cleanRun(v) {
     if (!isObj(v) || !Array.isArray(v.items) || !v.items.length || v.items.length > 20) return null;
@@ -32,7 +39,7 @@
   }
   let history = (() => { const v = read(HISTORY_KEY, []); return Array.isArray(v) ? v.map(cleanEntry).filter(Boolean).slice(0, MAX_HISTORY) : []; })();
   let run = cleanRun(read(RUN_KEY, null));
-  let screen = 'home', live = null, ticker = null;
+  let screen = 'home', live = null, ticker = null, aiBusy = false;
   const saveHistory = () => save(HISTORY_KEY, history);
   const saveRun = () => save(RUN_KEY, run);
   const entryOf = id => history.find(h => h.id === id);
@@ -50,15 +57,17 @@
     const resume = run ? `<section class="panel bh-resume en-resume"><div><b>Unfinished practice</b><p class="note">Task ${run.index + 1} of ${run.items.length} · ${esc(E.typeOf(run.items[run.index].type).title)}</p></div><div class="actions"><button class="primary" id="enResume">Carry on →</button><button class="wu-link" id="enDiscard">Discard</button></div></section>` : '';
     $('#app').innerHTML = `<section class="bh-head"><div class="eyebrow">SPOKEN ENGLISH</div><h1 class="bh-title">Speak clearly, <em>on the first try.</em></h1>
       <p class="lead">Some employers add a spoken-English section to the online test: reading aloud, repeating sentences, short answers and a one-minute talk. Practise each one here and see what your browser heard.</p></section>${resume}
+      ${window.AIClient && !window.AIClient.enabled() ? '<p class="note en-ai-hint">Optional: add your own API key in Settings to get AI feedback on your one-minute talk. Free keys work. <button type="button" class="wu-link" id="enAiSettings">Open Settings</button></p>' : ''}
       ${hasMic() ? '' : '<p class="bh-honest-box"><b>Dictation is not available in this browser.</b> Reading aloud needs it, so use Chrome or Edge on a computer or Android phone. You can still type your answers to the repeat and quick-answer tasks, and write a one-minute talk.</p>'}
       <div class="en-grid"><section class="panel en-full"><div class="eyebrow">ABOUT 8 MINUTES</div><h2>Full practice</h2><p class="note">Three sentences to read, three to repeat, four quick answers and a one-minute talk, in that order, like a short test section. You see how you did after each task.</p>
         <div class="actions"><button class="primary" id="enFull">Start full practice →</button></div></section>
       ${E.TYPES.map(t => `<section class="panel en-type"><h3>${esc(t.title)}</h3><p class="note">${esc(t.short)}</p><p class="en-stat">${esc(statLine(statOf(t.id)))}</p><button id="enStart-${t.id}" ${t.needsMic && !hasMic() ? 'disabled title="Needs dictation"' : ''}>Practise ${t.count > 1 ? `${t.count} ` : ''}${esc(t.title.toLowerCase())} →</button></section>`).join('')}</div>
       ${tricky.length ? `<section class="panel"><h2>Words to practise</h2><p class="note">The browser missed these more than once in your recent reading and repeating. Say each one slowly, then in a sentence. A word can also be missed because of the microphone or noise, so treat this as a list to check, not a verdict.</p><p class="en-words">${tricky.map(t => `<span>${esc(t.word)} <small>×${t.n}</small></span>`).join('')}</p></section>` : ''}
-      <section class="panel"><h2>How this is checked</h2><p class="note">Your browser’s speech recognition turns what you say into text, and Case Room compares that text with the sentence or answer expected. Nothing is recorded or sent to Case Room. The browser’s speech service may process the audio online. Recognition depends on your microphone, noise and accent, so a missed word is a prompt to check, not proof of a mistake. A real test may also score pronunciation and fluency in ways this cannot.</p>
+      <section class="panel"><h2>How this is checked</h2><p class="note">Your browser’s speech recognition turns what you say into text, and Case Room compares that text with the sentence or answer expected. Nothing is recorded or sent to Case Room. If you choose AI feedback on your one-minute talk, only its topic and the text of what the browser heard are sent to the AI provider you set up, never audio. The browser’s speech service may process the audio online. Recognition depends on your microphone, noise and accent, so a missed word is a prompt to check, not proof of a mistake. A real test may also score pronunciation and fluency in ways this cannot.</p>
         ${history.length ? `<div class="actions"><button id="enClear">Delete my spoken English results</button></div>` : ''}</section>`;
     $('#enFull').onclick = () => start('full');
     E.TYPES.forEach(t => { $('#enStart-' + t.id).onclick = () => start(t.id); });
+    if ($('#enAiSettings')) $('#enAiSettings').onclick = () => window.AIClient.openSettings();
     if ($('#enResume')) $('#enResume').onclick = renderItem;
     if ($('#enDiscard')) $('#enDiscard').onclick = () => { run = null; saveRun(); renderHome(); };
     if ($('#enClear')) $('#enClear').onclick = () => { if (!confirm('Delete every saved spoken English result from this browser? This cannot be undone.')) return; history = []; saveHistory(); renderHome(); };
@@ -187,15 +196,47 @@
       body = `<div class="interviewer flow-question"><div class="eyebrow">YOUR TOPIC</div><p>${esc(item.topic)}</p></div>
         <div class="score-grid en-scores"><div><div class="metric">${h.seconds != null ? h.seconds + 's' : '—'}</div><span class="note">Time spent speaking</span></div><div><div class="metric">${r.words}</div><span class="note">Words</span></div><div><div class="metric">${r.wpm ?? '—'}</div><span class="note">Words a minute</span></div><div><div class="metric">${r.fillers.total}</div><span class="note">Filler words</span></div></div>
         ${checks(r.checks)}<fieldset class="bh-heard"><legend>Check yourself: did your talk have these?</legend>${['A clear view in the first sentence', 'Two reasons, each with an example', 'A closing line that came back to your view', 'No long silence while you searched for a word'].map((x, i) => `<label class="selfcheck"><input type="checkbox" data-en-self="${i}"> ${esc(x)}</label>`).join('')}</fieldset>
-        <details><summary>What the browser heard</summary><p class="transcript">${esc(h.heard) || 'Nothing'}</p></details>`;
+        <details><summary>What the browser heard</summary><p class="transcript">${esc(h.heard) || 'Nothing'}</p></details>${aiPanel(h, r.words)}`;
     }
     $('#app').innerHTML = `<section class="flow-screen en-result">${head(ref)}${body}
       ${flowBar({ back: '<button class="wu-link" id="enAgain">Try this one again</button>', primary: `<button class="primary next" id="enNext">${last ? 'See your summary →' : 'Next task →'}</button>` })}</section>`;
     $('#enExit').onclick = renderHome;
+    if ($('#enAi')) $('#enAi').onclick = () => getAi(h, item);
     $('#enAgain').onclick = () => { run.results[run.index] = null; saveRun(); renderItem(); };
     $('#enNext').onclick = () => next();
     $('#enNext').focus({ preventScroll: true });
   }
+
+  /* ---------- Optional AI feedback on the talk ---------- */
+  function aiResult(a) {
+    const r = a.result, s = r.structure;
+    return `<p>${esc(r.summary)}</p><h4>Structure</h4><ul><li><b>Opening:</b> ${esc(s.opening)}</li><li><b>Reasons:</b> ${esc(s.reasons)}</li><li><b>Closing:</b> ${esc(s.closing)}</li></ul>
+      ${r.language.length ? `<h4>Language</h4><ul>${r.language.map(x => `<li>“${esc(x.quote)}” → ${esc(x.better)} <span class="note">(${esc(x.why)})</span></li>`).join('')}</ul>` : ''}
+      ${r.nextTime ? `<h4>Next time</h4><p>${esc(r.nextTime)}</p>` : ''}<p class="note">${esc(a.provider)} · ${esc(a.model)}. Based on what your browser heard, which can include recognition mistakes. It does not judge your accent.</p>`;
+  }
+  function aiPanel(h, words) {
+    const on = !!(window.AIClient && window.AIClient.enabled());
+    if (!on) return h.ai ? `<details class="en-ai"><summary>Saved AI feedback</summary><div>${aiResult(h.ai)}</div></details>` : '';
+    return `<section class="panel en-ai"><h3>AI feedback on your talk</h3>${words < 15 ? '<p class="note">Speak for at least 15 words to get AI feedback.</p>' : `<p class="note">Sends the topic and what the browser heard to your AI provider, never audio.</p><div class="actions"><button type="button" id="enAi">${h.ai ? 'Get new AI feedback' : 'Get AI feedback'}</button></div>`}
+      <p class="note" id="enAiStatus" role="status"></p><div id="enAiOut">${h.ai ? aiResult(h.ai) : ''}</div></section>`;
+  }
+  async function getAi(h, item) {
+    const ai = window.AIClient; if (!ai || !ai.enabled() || aiBusy) return;
+    const btn = $('#enAi'), status = $('#enAiStatus'), same = () => screen === 'result' && run && run.results[run.index] === h.id && $('#enAiStatus');
+    aiBusy = true; btn.disabled = true; status.textContent = 'Asking the AI provider for feedback…';
+    try {
+      const res = await ai.request('english-talk', null, { topic: item.topic, transcript: h.heard, seconds: h.seconds });
+      if (!same()) return;
+      const a = cleanAi({ provider: res.provider, model: res.model, at: Date.now(), result: res.result });
+      if (!a) { status.textContent = 'The AI returned feedback that could not be shown. Try again.'; return; }
+      h.ai = a; saveHistory(); $('#enAiOut').innerHTML = aiResult(a); status.textContent = 'AI feedback saved.'; btn.textContent = 'Get new AI feedback';
+    } catch (e) { if (same()) status.textContent = (e && e.message) || 'The AI request failed.'; }
+    finally { aiBusy = false; if ($('#enAi')) $('#enAi').disabled = false; }
+  }
+  window.addEventListener('ai-change', () => {
+    if (view !== 'english' || live || ticker) return;
+    if (screen === 'home') renderHome(); else if (screen === 'result' && run) renderResult();
+  });
 
   function next(skip = false) {
     stopTicker(); stopMedia();
@@ -215,7 +256,7 @@
     $('#app').innerHTML = `<section class="flow-screen en-summary"><div class="eyebrow">SPOKEN ENGLISH · PRACTICE DONE</div><h1 class="bh-title">You did ${done.length} of ${rows.length} task${rows.length === 1 ? '' : 's'}.</h1>
       <div class="score-grid en-scores">${sentences.length ? `<div><div class="metric">${avg(sentences.map(x => x.h.accuracy))}%</div><span class="note">Words heard as written (reading and repeating)</span></div>` : ''}${quick.length ? `<div><div class="metric">${quick.filter(x => x.h.correct).length}/${quick.length}</div><span class="note">Quick answers right</span></div>` : ''}</div>
       ${missed.length ? `<section class="panel"><h2>Words to say again</h2><p class="en-words">${missed.map(w => `<span>${esc(w)}</span>`).join('')}</p></section>` : ''}
-      <ol class="bh-summary-list">${rows.map(({ ref, item, h }) => `<li><div><b>${esc(E.typeOf(ref.type).title)}</b><span class="note">${esc(item.text || item.prompt || item.topic)}</span></div><span class="note">${!h ? 'Skipped' : h.accuracy != null ? `${h.accuracy}% heard` : h.correct != null ? (h.correct ? 'Right' : 'Not right') : `${h.words} words · ${h.seconds ?? '—'}s`}</span></li>`).join('')}</ol>
+      <ol class="bh-summary-list">${rows.map(({ ref, item, h }) => `<li><div><b>${esc(E.typeOf(ref.type).title)}</b><span class="note">${esc(item.text || item.prompt || item.topic)}</span></div><span class="note">${!h ? 'Skipped' : h.accuracy != null ? `${h.accuracy}% heard` : h.correct != null ? (h.correct ? 'Right' : 'Not right') : `${h.words} words · ${h.seconds ?? '—'}s${h.ai ? ' · AI feedback saved' : ''}`}</span></li>`).join('')}</ol>
       ${flowBar({ back: '<button class="wu-link" id="enBack">Back to spoken English</button>', primary: '<button class="primary" id="enAgainAll">Practise again →</button>' })}</section>`;
     const kind = r.kind; run = null; saveRun();
     $('#enBack').onclick = renderHome;

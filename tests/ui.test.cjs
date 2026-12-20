@@ -100,3 +100,16 @@ test('case content: the experiment, prioritise, market and operations correction
  // Retention lifts quoted in the experiment case: 20%, 15%, 8%, 10% (weeks 1 to 4), so the lift is not falling steadily.
  const rel=[[30,36],[24,27.6],[20,21.6],[18,19.8]].map(([c,s])=>Math.round((s-c)/c*100));assert.deepEqual(rel,[20,15,8,10]);
 });
+test('a key is remembered on this device only when ticked, only for its provider, and clearing forgets it',()=>{
+ const KEY='test-key-not-a-real-key',dump=f=>{const o={};for(const k of Object.keys(f.w.localStorage))o[k]=f.w.localStorage.getItem(k);return o};
+ let f=fixture(),g,h,m;try{
+  f.$('aiSettings').click();assert.equal(f.$('aiModel').value,'openai/gpt-oss-120b');assert.match(f.$('aiKeyHelp').textContent,/Free tier/);assert.equal(f.$('aiKeyHelp').querySelector('a').getAttribute('href'),'https://console.groq.com/keys');
+  f.$('aiKey').value=KEY;f.$('aiConsent').checked=true;f.$('aiRemember').checked=true;let changes=0;f.w.addEventListener('ai-change',()=>changes++);f.$('aiSave').click();
+  assert.equal(changes,1);assert.deepEqual(JSON.parse(f.w.localStorage.getItem('cr-ai-key')),{provider:'groq',key:KEY});
+  g=fixture({storage:dump(f)});assert.equal(g.$('aiSettings').textContent,'Settings · AI on');assert.equal(g.run('AIClient.enabled()'),true);
+  g.$('aiSettings').click();assert.equal(g.$('aiRemember').checked,true);g.$('aiClear').click();assert.equal(g.w.localStorage.getItem('cr-ai-key'),'null');assert.equal(g.$('aiSettings').textContent,'Settings');
+  const other=dump(f);other['cr-ai-preferences']=JSON.stringify({provider:'gemini',model:'gemini-flash-latest'});h=fixture({storage:other});assert.equal(h.run('AIClient.enabled()'),false);assert.equal(h.w.localStorage.getItem('cr-ai-key'),'null');
+  f.$('aiSettings').click();f.$('aiRemember').checked=false;f.$('aiSave').click();assert.equal(f.w.localStorage.getItem('cr-ai-key'),'null');assert.equal(f.run('AIClient.enabled()'),true);
+  m=fixture({storage:{'cr-ai-preferences':JSON.stringify({provider:'groq',model:'llama-3.3-70b-versatile'})}});m.$('aiSettings').click();assert.equal(m.$('aiModel').value,'openai/gpt-oss-120b');
+ }finally{for(const x of [f,g,h,m])x?.dom.window.close()}
+});

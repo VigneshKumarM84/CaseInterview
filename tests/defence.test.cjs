@@ -105,7 +105,7 @@ test('rewrite hints follow what the line lacks, and answers map onto a story', (
 });
 
 /* ---------- The screens ---------- */
-const { fixture } = require('./dom.cjs');
+const { fixture, settle } = require('./dom.cjs');
 const q = (f, s) => f.w.document.querySelector(s);
 const qa = (f, s) => [...f.w.document.querySelectorAll(s)];
 const text = f => q(f, '#app').textContent;
@@ -395,4 +395,104 @@ test('the defence does not disturb other tools, and keeps to its own two storage
     f.$('homeNav').click(); assert.equal(f.w.location.hash, ''); assert.equal(f.w.document.querySelectorAll('.round-tile').length, 5); f.$('privacy').click(); assert.equal(f.$('modal').open, true);
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
+});
+
+/* ---------- Optional AI ---------- */
+const FEEDBACK = { summary: 'You owned the model but gave no baseline.', answers: STOCK_QS.map((_, index) => ({ index, didWell: 'Clear steps ' + index, missing: 'A baseline ' + index, quote: index === 0 ? 'checked it every week' : '' })), suggestedLine: 'Built an Excel forecast for 120 SKUs, cutting stock-outs from 11% to 9% in 8 weeks', newNumbers: ['8 weeks'] };
+function mockAI(f, o = {}) {
+  const ai = { on: o.on !== false, calls: [], opened: 0, enabled() { return this.on; }, openSettings() { this.opened++; }, cancel() {},
+    async request(action, session, fields) { this.calls.push({ action, session, fields }); if (o.fail) throw new Error(o.fail); const r = o.reply(action, fields); return { result: r, provider: 'Acme', model: 'm-1', usage: null, generatedAt: 1 }; } };
+  f.w.AIClient = ai; return ai;
+}
+const fu = (question, why = 'You gave no baseline.') => () => ({ question, why });
+
+test('AI: without a key nothing is requested, the home page invites the student to add one, and the flow is unchanged', async () => {
+  const f = fixture(); try {
+    const ai = mockAI(f, { on: false, reply: () => assert.fail('no request') });
+    f.run('DefenceTool.open()'); assert.match(q(f, '#dfAiNote').textContent, /Optional: add your own API key in Settings to get AI follow-up questions and feedback\. Free keys work\./); assert.doesNotMatch(text(f), /No AI\./);
+    f.$('dfAiSettings').click(); assert.equal(ai.opened, 1);
+    startLine(f); type(f, BRIEF); f.$('dfFinish').click(); await settle();
+    assert.equal(state(f).run.follow.id, 'brief'); assert.equal(ai.calls.length, 0);
+    finishAll(f); await settle(); assert.equal(q(f, '#dfAiPanel').hidden, true); assert.equal(f.$('dfAiGo'), null); assert.equal(ai.calls.length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally { f.w.close(); }
+});
+
+test('AI: a follow-up is asked after a main answer only, recorded with ai:true, survives a reload and is labelled in the debrief', async () => {
+  const f = fixture(); let g; try {
+    const ai = mockAI(f, { reply: fu('What was the baseline?') });
+    f.run('DefenceTool.open()'); assert.equal(q(f, '#dfAiNote').textContent, 'AI follow-ups and feedback are on.'); assert.equal(f.$('dfAiSettings'), null);
+    startLine(f); type(f, FULL); f.$('dfFinish').click();
+    assert.equal(f.$('dfFinish').disabled, true); assert.match(f.$('flowHint').textContent, /The interviewer is thinking…/); assert.equal(state(f).run.answers.length, 1, 'saved first');
+    await settle();
+    const c = ai.calls[0]; assert.equal(c.action, 'defence-followup'); assert.equal(c.session, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(c.fields)), { kind: 'line', subject: STOCK, projectKind: '', question: STOCK_QS[0].text, answer: FULL, earlier: [] });
+    let s = state(f); assert.deepEqual(s.run.follow, { id: 'ai', text: 'What was the baseline?', why: 'You gave no baseline.', ai: true }); assert.match(text(f), /Question 1 of 5 · follow-up/); assert.equal(f.$('dfPrompt').textContent, 'What was the baseline?');
+    type(f, FULL); f.$('dfFinish').click(); await settle(); assert.equal(ai.calls.length, 1, 'no follow-up to a follow-up'); s = state(f); assert.equal(s.run.index, 1); assert.equal(s.run.answers[0].follow.ai, true);
+    type(f, FULL); f.$('dfFinish').click(); await settle(); assert.equal(ai.calls.length, 2); assert.equal(ai.calls[1].fields.earlier.length, 1); assert.equal(ai.calls[1].fields.earlier[0].followUp, 'What was the baseline?'); assert.equal(ai.calls[1].fields.earlier[0].reply, FULL);
+    g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); g.run('DefenceTool.open()'); g.$('dfResume').click(); assert.match(text(g), /Question 2 of 5 · follow-up/); assert.deepEqual(state(g).run.answers[0].follow.ai, true);
+    ai.on = true; for (let k = 0; k < 20 && state(f).run; k++) { type(f, FULL); f.$('dfFinish').click(); await settle(); if (state(f).run?.follow) { type(f, FULL); f.$('dfFinish').click(); await settle(); } }
+    assert.equal(state(f).screen, 'debrief');
+    const asked = q(f, 'ol.bh-debrief > li .bh-asked'); assert(asked.textContent.includes('Asked by the AI interviewer: You gave no baseline.')); assert(!asked.textContent.includes('Why it was asked'));
+    assert.match(q(f, '.bh-honest-box').textContent, /Follow-ups marked as AI came from the AI interviewer, not from these rules, and it can be wrong\./);
+    f.run('download = (text, name) => { window.__dl = text; }'); f.$('dfDownload').click(); assert(f.run('window.__dl').includes('Asked by the AI interviewer: You gave no baseline.'));
+    assert.deepEqual([...f.errors, ...g.errors], []);
+  } finally { f.w.close(); g?.w.close(); }
+});
+
+test('AI: an empty question means no follow-up, and a failed request falls back to the rules with a message', async () => {
+  const f = fixture(); try {
+    const ai = mockAI(f, { reply: fu('', '') });
+    startLine(f); type(f, BRIEF); f.$('dfFinish').click(); await settle();
+    assert.equal(state(f).run.follow, null); assert.equal(state(f).run.index, 1); assert.match(text(f), /Question 2 of 5/); assert.equal(state(f).run.answers.length, 1);
+    ai.request = async () => { throw new Error('Quota used up.'); };
+    type(f, BRIEF); f.$('dfFinish').click(); await settle();
+    assert.equal(state(f).run.follow.id, 'brief'); assert.equal(state(f).run.follow.ai, undefined); assert.match(q(f, '.toast, #toast')?.textContent || f.w.document.body.textContent, /AI follow-up unavailable: Quota used up\. Using the built-in follow-up\./);
+    assert.deepEqual(f.errors, []);
+  } finally { f.w.close(); }
+});
+
+test('AI: leaving while the interviewer is thinking drops the result and loses nothing', async () => {
+  const f = fixture(); try {
+    let release; const ai = mockAI(f, { reply: fu('Late?') }); const real = ai.request.bind(ai); ai.request = async (...a) => { await new Promise(r => release = r); return real(...a); };
+    startLine(f); type(f, FULL); f.$('dfFinish').click(); f.run('DefenceTool.open()'); release(); await settle();
+    assert.equal(state(f).run.follow, null); assert.equal(state(f).screen, 'home'); assert.equal(state(f).run.answers.length, 1);
+    f.$('dfResume').click(); assert.match(text(f), /Question 2 of 5/); assert.deepEqual(f.errors, []);
+  } finally { f.w.close(); }
+});
+
+test('AI: feedback renders escaped, saves, fills the rewrite, warns about new numbers, and shows collapsed once the key is gone', async () => {
+  const f = fixture(); let g; try {
+    const fb = { ...FEEDBACK, summary: 'Good <img src=x onerror=alert(1)> work' };
+    const ai = mockAI(f, { on: false, reply: (a) => a === 'defence-feedback' ? fb : { question: '' } });
+    startLine(f); finishAll(f); ai.on = true; f.w.dispatchEvent(new f.w.Event('ai-change'));
+    assert.equal(f.$('dfAiGo').textContent, 'Get AI feedback'); assert.equal(f.$('dfAiStatus').getAttribute('role'), 'status');
+    f.$('dfAiGo').click(); assert.equal(f.$('dfAiGo').disabled, true); await settle();
+    const c = ai.calls.at(-1); assert.equal(c.action, 'defence-feedback'); assert.equal(c.fields.turns.length, 5); assert.equal(c.fields.subject, STOCK); assert.equal(c.fields.projectKind, '');
+    const panel = f.$('dfAiPanel'); assert.equal(panel.querySelector('img'), null, 'HTML in the summary is escaped'); assert(panel.textContent.includes('<img src=x onerror=alert(1)>'));
+    assert.equal(panel.querySelectorAll('.df-ai-list > li').length, 5); assert(panel.textContent.includes('Clear steps 0') && panel.textContent.includes('A baseline 4')); assert(panel.textContent.includes('“checked it every week”'));
+    assert.equal((panel.textContent.match(/“checked/g) || []).length, 1, 'empty quotes are not shown');
+    assert(panel.textContent.includes('Acme · m-1')); assert(panel.textContent.includes('AI feedback can be wrong. Keep only what is true and what you can defend.'));
+    assert.match(panel.querySelector('.df-ai-warn').textContent, /Adds a number that is not in your line or your answers \(8 weeks\)\. Use it only if it is true\./);
+    assert.equal(f.$('dfAiGo').textContent, 'Get new AI feedback');
+    const saved = state(f).past[0].aiFeedback; assert.equal(saved.provider, 'Acme'); assert.equal(saved.model, 'm-1'); assert(Number.isFinite(saved.at)); assert.equal(saved.result.summary, fb.summary);
+    f.$('dfAiUse').click(); assert.equal(f.$('dfRewrite').value, fb.suggestedLine); assert.equal(state(f).past[0].rewrite, fb.suggestedLine); assert(qa(f, '#dfChecks li').length > 0);
+    f.run('download = (text, name) => { window.__dl = text; }'); f.$('dfDownload').click(); const dl = f.run('window.__dl'); assert(dl.includes('AI FEEDBACK') && dl.includes('A baseline 2') && dl.includes(fb.suggestedLine));
+    // Key removed: the saved feedback is still there, collapsed.
+    ai.on = false; f.w.dispatchEvent(new f.w.Event('ai-change'));
+    const d = f.$('dfAiSaved'); assert(d, 'saved feedback'); assert.equal(d.open, false); assert.match(d.querySelector('summary').textContent, /Saved AI feedback/); assert.equal(f.$('dfAiGo'), null); assert.equal(d.querySelector('img'), null);
+    g = fixture({ url: 'https://case.example/#defence', storage: storageOf(f) }); mockAI(g, { on: false, reply: () => ({}) }); q(g, '[data-df-view]').click(); assert(g.$('dfAiSaved'), 'survives a reload');
+    assert.deepEqual([...f.errors, ...g.errors], []);
+  } finally { f.w.close(); g?.w.close(); }
+});
+
+test('AI: malformed saved feedback is dropped, and a failed feedback request shows its message', async () => {
+  const f = fixture(); try {
+    const ai = mockAI(f, { fail: 'Rate limited.', reply: () => ({}) }); ai.on = false;
+    startLine(f); finishAll(f); ai.on = true; f.w.dispatchEvent(new f.w.Event('ai-change')); f.$('dfAiGo').click(); await settle();
+    assert.equal(f.$('dfAiStatus').textContent, 'Rate limited.'); assert.equal(f.$('dfAiGo').disabled, false); assert.equal(state(f).past[0].aiFeedback, null);
+    const stored = JSON.parse(f.w.localStorage.getItem('cr-defence-past')); stored[0].aiFeedback = { provider: 'x', result: { summary: 5, answers: [] } };
+    const g = fixture({ storage: { 'cr-defence-past': JSON.stringify(stored) } }); try { assert.equal(state(g).past[0].aiFeedback, null); } finally { g.w.close(); }
+    assert.deepEqual(f.errors, []);
+  } finally { f.w.close(); }
 });

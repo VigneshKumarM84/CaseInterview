@@ -1,7 +1,9 @@
 /* Résumé and project defence: an interviewer picks one line of your résumé, or one project, and keeps asking until
    they know what you did. Questions come from DefenceContent (src/defence-content.js): simple rules over the words in
    the line, each with the reason it was asked. Run under interview conditions: no skipping, no second attempt, no help,
-   one follow-up at most per answer, and feedback only at the end. No AI and no server.
+   one follow-up at most per answer, and feedback only at the end. AI is optional and off by default: if the student has
+   connected their own key in Settings (window.AIClient), the interviewer can ask an AI follow-up and the debrief can
+   show AI feedback. Only the line or project title, its kind and the answers are sent, never the résumé. No server of ours.
    Uses core.js helpers and speak()/stopMedia()/attachDictation()/voiceControls()/bindSpeech()/flowBar()/nudge() from
    cases.js, ResumeCheck.lintBullet and ResumeTool (put a rewritten line back), and Behavioural.importStories.
    Stores two things in this browser: cr-defence-run (the session in progress) and cr-defence-past (up to 20 finished
@@ -25,7 +27,16 @@
     const listenFor = Array.isArray(q.listenFor) ? q.listenFor.filter(x => typeof x === 'string' && x.trim()).slice(0, 3).map(x => x.slice(0, 200)) : [];
     return { id: str(q.id, 20), text: q.text.slice(0, 700), why: str(q.why, 400), listenFor };
   }
-  const cleanFollow = f => isObj(f) && typeof f.text === 'string' && f.text.trim() ? { id: str(f.id, 20), text: f.text.slice(0, 400), why: str(f.why, 300) } : null;
+  const cleanFollow = f => isObj(f) && typeof f.text === 'string' && f.text.trim() ? { id: str(f.id, 20), text: f.text.slice(0, 400), why: str(f.why, 300), ...(f.ai === true ? { ai: true } : {}) } : null;
+  /* Saved AI feedback, kept only if it has a summary and well-formed per-question notes. */
+  function cleanFeedback(v, kind) {
+    if (!isObj(v) || !isObj(v.result) || typeof v.result.summary !== 'string' || !v.result.summary.trim() || !Array.isArray(v.result.answers)) return null;
+    const answers = v.result.answers.slice(0, MAX_Q).map(a => isObj(a) && Number.isInteger(a.index) && a.index >= 0 && a.index < MAX_Q ? { index: a.index, didWell: str(a.didWell, 500), missing: str(a.missing, 500), quote: str(a.quote, 500) } : null);
+    if (answers.some(a => !a)) return null;
+    const result = { summary: v.result.summary.slice(0, 900), answers };
+    if (kind === 'line') { result.suggestedLine = str(v.result.suggestedLine, L.line); result.newNumbers = Array.isArray(v.result.newNumbers) ? v.result.newNumbers.filter(x => typeof x === 'string' && x.trim()).slice(0, 10).map(x => x.slice(0, 40)) : []; }
+    return { provider: str(v.provider, 60), model: str(v.model, 100), at: Number.isFinite(v.at) ? v.at : Date.now(), result };
+  }
   const seconds = v => Number.isFinite(v) && v > 0 ? Math.min(v, MAX_MS / 1000) : null;
   function cleanAnswer(a, q) {
     if (!isObj(a) || !q || a.id !== q.id || typeof a.text !== 'string' || !a.text.trim()) return null;
@@ -59,6 +70,7 @@
     const s = { id: typeof v.id === 'string' && /^[\w-]{1,30}$/.test(v.id) ? v.id : newId(), kind, line, title, projectKind: D.kindOf(v.projectKind).id, fromResume: kind === 'line' && !!v.fromResume,
       questions, index, follow, answers, draft: done ? '' : str(v.draft, L.answer), heard: cleanHeard(v.heard, questions, answers),
       rewrite: kind === 'line' && typeof v.rewrite === 'string' && v.rewrite.trim() ? v.rewrite.slice(0, L.line) : null, storySaved: !!v.storySaved, putBack: kind === 'line' && !!v.putBack,
+      aiFeedback: done ? cleanFeedback(v.aiFeedback, kind) : null,
       started: Number.isFinite(v.started) ? v.started : Date.now(), finished: done ? (Number.isFinite(v.finished) ? v.finished : Date.now()) : null,
       elapsedMs: !done && Number.isFinite(v.elapsedMs) && v.elapsedMs > 0 ? Math.min(v.elapsedMs, MAX_MS) : 0, voice: !done && !!v.voice, spoken: !done && !!v.spoken };
     return s;
@@ -103,7 +115,7 @@
     picked = null;
     const resume = run ? `<section class="panel bh-resume"><div><b>Unfinished defence · interview conditions</b><p class="note">Question ${run.index + 1} of ${run.questions.length}${run.follow ? ' · follow-up' : ''} · ${esc(short(run.kind === 'project' ? run.title : run.line, 90))} · your place and typed text are kept</p></div><div class="actions"><button class="primary" id="dfResume">Carry on →</button><button class="wu-link" id="dfDiscard">Discard</button></div></section>` : '';
     $('#app').innerHTML = `<section class="bh-head"><div class="eyebrow">RÉSUMÉ AND PROJECT DEFENCE</div><h1 class="bh-title">Defend what <em>you wrote.</em></h1>
-      <p class="lead">An interviewer picks a line from your résumé, or a project, and keeps asking until they know what you did. Practise that here under interview conditions: no help, no second attempt, feedback at the end. No AI.</p></section>${resume}
+      <p class="lead">An interviewer picks a line from your résumé, or a project, and keeps asking until they know what you did. Practise that here under interview conditions: no help, no second attempt, feedback at the end. AI is optional: connect your own key in Settings and the interviewer can ask AI follow-ups and give feedback. Only the line or project title and your answers are sent, never your résumé.</p></section>${resume}
       <div class="df-grid"><section class="panel df-panel" id="dfPanelLine"><h2>A line from my résumé</h2>
         <label for="dfLine">One line, as it appears on your résumé</label>
         <textarea id="dfLine" rows="3" maxlength="${L.line}" placeholder="${esc(STOCK)}"></textarea>
@@ -115,9 +127,11 @@
         <label for="dfTitle">Its name or a short description</label><input id="dfTitle" maxlength="${L.title}" placeholder="${esc(kind.example)}" autocomplete="off">
         <p class="note">No internship is needed. A course project, lab work, a fest you ran, volunteering or a family business all work.</p>
         <div class="actions"><button id="dfStartProject">Start the project defence →</button></div></section></div>
+      <p class="note df-ai-note" id="dfAiNote"></p>
       <p class="note bh-honest-box">Questions are chosen by simple rules from the words in your line: a figure, a verb such as “reduced”, a vague opener such as “helped”, team words, a named tool. They cannot check whether a claim is true or whether an answer is good.</p>
       ${past.length ? `<section class="panel df-past"><h2>Past defences</h2><ul class="df-past-list">${past.map(s => `<li><div><b>${esc(short(s.kind === 'project' ? s.title : s.line, 90))}</b><span class="note">${esc(day(s.finished))} · ${s.kind === 'project' ? 'project' : 'résumé line'} · ${s.answers.length} of ${plural(s.questions.length, 'question')} answered</span></div><div class="bh-row-actions"><button data-df-view="${esc(s.id)}">View</button><button data-df-delete="${esc(s.id)}" aria-label="Delete this defence">Delete</button></div></li>`).join('')}</ul>
         <div class="actions"><button id="dfClearPast">Delete all</button></div></section>` : ''}`;
+    paintAiNote();
     $('#dfStartLine').onclick = startLine;
     $('#dfStartProject').onclick = startProject;
     $('#dfKind').onchange = e => { $('#dfTitle').placeholder = D.kindOf(e.target.value).example; };
@@ -130,6 +144,12 @@
     document.querySelectorAll('[data-df-view]').forEach(b => b.onclick = () => renderDebrief(b.dataset.dfView));
     document.querySelectorAll('[data-df-delete]').forEach(b => b.onclick = () => { if (!confirm('Delete this defence from your history?')) return; past = past.filter(s => s.id !== b.dataset.dfDelete); savePast(); renderHome(); });
     if ($('#dfClearPast')) $('#dfClearPast').onclick = () => { if (!confirm('Delete every saved defence from this browser? This cannot be undone.')) return; past = []; savePast(); renderHome(); };
+  }
+  const aiOn = () => { const ai = window.AIClient; return !!ai && ai.enabled(); };
+  function paintAiNote() {
+    const n = $('#dfAiNote'); if (!n) return;
+    n.innerHTML = aiOn() ? 'AI follow-ups and feedback are on.' : 'Optional: add your own API key in Settings to get AI follow-up questions and feedback. Free keys work. <button class="wu-link" id="dfAiSettings">Open Settings</button>';
+    if ($('#dfAiSettings')) $('#dfAiSettings').onclick = () => { const ai = window.AIClient; if (ai) ai.openSettings(); };
   }
   /* The hint line is one element; it moves to the panel that needs it. */
   function hintIn(panel, msg, focus) { const h = $('#flowHint'), p = $(panel); if (h && p) p.appendChild(h); nudge(msg, focus); }
@@ -160,6 +180,8 @@
   /* ---------- Interview conditions ---------- */
   function renderQuestion() {
     if (!run) return open();
+    // An AI follow-up was still pending when the student left: the answer is saved, so move past it.
+    if (!run.follow && run.answers.length > run.index) { run.index = run.answers.length; persist(); if (run.index >= run.questions.length) return endDefence(); }
     enter('question');
     const i = run.index, n = run.questions.length, follow = !!run.follow, p = prompt();
     $('#app').innerHTML = `<section class="flow-screen fit df-question"><div class="flow-head"><div><div class="eyebrow">${run.kind === 'project' ? 'PROJECT' : 'RÉSUMÉ'} DEFENCE · INTERVIEW CONDITIONS</div><h2 class="section-title">Question ${i + 1} of ${n}${follow ? ' · follow-up' : ''}</h2></div><button class="wu-link" id="dfExit">End the defence</button></div>
@@ -193,12 +215,34 @@
     else {
       const q = run.questions[run.index];
       run.answers.push({ id: q.id, text, seconds: t, voice: run.voice, follow: null, reply: '', replySeconds: null });
+      if (aiOn()) return askAi(q, text);
       const f = D.followUp(q, text);
       if (f) { run.follow = { id: f.id, text: f.text, why: f.why }; return nextPrompt(); }
     }
-    run.index++;
-    if (run.index >= run.questions.length) return endDefence();
-    nextPrompt();
+    advance();
+  }
+  function advance() { run.index++; if (run.index >= run.questions.length) return endDefence(); nextPrompt(); }
+  const turnsOf = (s, n) => s.answers.slice(0, n).map((a, i) => ({ question: s.questions[i].text, answer: a.text, ...(a.follow && a.reply ? { followUp: a.follow.text, reply: a.reply } : {}) }));
+  const aiSubject = s => ({ kind: s.kind, subject: subject(s), projectKind: s.kind === 'project' ? D.kindOf(s.projectKind).label : '' });
+  /* The answer is saved first. The AI interviewer then asks one follow-up, none, or the rules do if the request fails. */
+  async function askAi(q, text) {
+    const owner = run, i = owner.index;
+    owner.draft = ''; persist();
+    $('#dfFinish').disabled = true; $('#dfAnswer').readOnly = true; $('#flowHint').textContent = 'The interviewer is thinking…';
+    const stale = () => run !== owner || screen !== 'question' || owner.index !== i || owner.answers.length !== i + 1 || owner.follow;
+    let f = null;
+    try {
+      const res = await window.AIClient.request('defence-followup', null, { ...aiSubject(owner), question: q.text, answer: text, earlier: turnsOf(owner, i) });
+      if (stale()) return;
+      const r = res && res.result, t = r && typeof r.question === 'string' ? r.question.trim().slice(0, 400) : '';
+      if (t) f = { id: 'ai', text: t, why: str(r.why, 300) || 'Asked by the AI interviewer from your answer.', ai: true };
+    } catch (e) {
+      if (stale()) return;
+      toast('AI follow-up unavailable: ' + ((e && e.message) || 'the request failed.') + ' Using the built-in follow-up.');
+      const r = D.followUp(q, text); if (r) f = { id: r.id, text: r.text, why: r.why };
+    }
+    if (f) { run.follow = f; return nextPrompt(); }
+    advance();
   }
   function nextPrompt() { run.draft = ''; run.voice = false; run.spoken = false; run.elapsedMs = 0; since = null; persist(); renderQuestion(); }
   /* Leaving early keeps what was answered and goes to the debrief; the answer in progress is not saved. */
@@ -224,6 +268,39 @@
   function storyButtons(s) {
     return `<button id="dfStory">${s.storySaved ? 'Saved · update it' : 'Save as a story'}</button>${s.storySaved ? '<button class="wu-link" id="dfOpenStories">Open story bank</button>' : ''}`;
   }
+  const whyOf = f => f.ai ? `Asked by the AI interviewer: ${f.why}` : `Why it was asked: ${f.why}`;
+  const anyAi = s => s.answers.some(a => a.follow && a.follow.ai);
+  const AI_NOTE = ' Follow-ups marked as AI came from the AI interviewer, not from these rules, and it can be wrong.';
+  function aiResultHtml(s, fb) {
+    const r = fb.result, nums = r.newNumbers || [];
+    return `<p id="dfAiSummary">${esc(r.summary)}</p><ol class="df-ai-list">${r.answers.filter(a => s.questions[a.index]).map(a => `<li><b>${esc(short(s.questions[a.index].text, 120))}</b>
+        ${a.didWell ? `<p><span class="df-ai-tag">Did well</span> ${esc(a.didWell)}</p>` : ''}${a.missing ? `<p><span class="df-ai-tag">Still missing</span> ${esc(a.missing)}</p>` : ''}${a.quote ? `<p class="note">“${esc(a.quote)}”</p>` : ''}</li>`).join('')}</ol>
+      ${r.suggestedLine ? `<div class="df-ai-line"><p><b>Suggested line:</b> <span id="dfAiLine">${esc(r.suggestedLine)}</span></p><button id="dfAiUse">Use in my rewrite</button>${nums.length ? `<p class="df-ai-warn" role="note">Adds a number that is not in your line or your answers (${esc(nums.join(', '))}). Use it only if it is true.</p>` : ''}</div>` : ''}
+      <p class="note">${esc([fb.provider, fb.model].filter(Boolean).join(' · '))}${fb.provider || fb.model ? ' · ' : ''}AI feedback can be wrong. Keep only what is true and what you can defend.</p>`;
+  }
+  function paintAi(s) {
+    const box = $('#dfAiPanel'); if (!box) return;
+    const fb = s.aiFeedback, on = aiOn();
+    if (!on && !fb) { box.innerHTML = ''; box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = `<h2>AI feedback</h2>` + (on ? `<p class="note">Sends this ${s.kind === 'line' ? 'line' : 'project title'} and your answers to the AI provider you chose in Settings. Never your résumé.</p><div class="actions"><button id="dfAiGo">${fb ? 'Get new AI feedback' : 'Get AI feedback'}</button></div><p class="note" id="dfAiStatus" role="status"></p>${fb ? `<div id="dfAiResult">${aiResultHtml(s, fb)}</div>` : ''}`
+      : `<details id="dfAiSaved"><summary>Saved AI feedback</summary>${aiResultHtml(s, fb)}</details>`);
+    if ($('#dfAiGo')) $('#dfAiGo').onclick = () => getAiFeedback(s);
+    if ($('#dfAiUse')) $('#dfAiUse').onclick = () => { const a = $('#dfRewrite'); if (!a) return; a.value = s.aiFeedback.result.suggestedLine.slice(0, L.line); a.dispatchEvent(new window.Event('input', { bubbles: true })); a.focus({ preventScroll: true }); toast('Put the suggestion in your rewrite. Edit it so it is true.'); };
+  }
+  async function getAiFeedback(s) {
+    const ai = window.AIClient, btn = $('#dfAiGo'), st = $('#dfAiStatus');
+    if (!ai || !btn) return;
+    btn.disabled = true; st.textContent = 'Asking the AI provider for feedback…';
+    const here = () => screen === 'debrief' && viewing === s.id && $('#dfAiPanel');
+    try {
+      const res = await ai.request('defence-feedback', null, { ...aiSubject(s), turns: turnsOf(s, s.answers.length) });
+      const fb = cleanFeedback({ provider: res && res.provider, model: res && res.model, at: Date.now(), result: res && res.result }, s.kind);
+      if (!fb) throw new Error('The AI returned feedback in an unexpected form. Try again.');
+      s.aiFeedback = fb; savePast();
+      if (here()) { paintAi(s); $('#dfAiStatus').textContent = 'AI feedback ready.'; }
+    } catch (e) { if (here() && $('#dfAiStatus')) { $('#dfAiStatus').textContent = (e && e.message) || 'The AI request failed.'; $('#dfAiGo').disabled = false; } }
+  }
   function renderDebrief(id) {
     const s = past.find(x => x.id === id); if (!s) return renderHome();
     enter('debrief'); viewing = s.id;
@@ -233,13 +310,14 @@
       if (!a) return `<li><h3>${esc(q.text)}</h3><p class="note">Not asked.</p></li>`;
       return `<li><h3>${esc(q.text)}</h3><p class="note">Why it was asked: ${esc(q.why)}</p>
         <details class="df-answer"><summary>Your answer · ${noteOf(D.words(a.text), a.seconds)}${a.voice ? ' · dictated' : ''}</summary><p class="transcript">${esc(a.text)}</p></details>
-        ${a.follow ? `<div class="bh-asked"><p><b>Follow-up:</b> “${esc(a.follow.text)}”</p><p class="note">Why it was asked: ${esc(a.follow.why)}</p><details class="df-answer"><summary>Your reply · ${noteOf(D.words(a.reply), a.replySeconds)}</summary><p class="transcript">${esc(a.reply)}</p></details></div>` : ''}
+        ${a.follow ? `<div class="bh-asked"><p><b>Follow-up:</b> “${esc(a.follow.text)}”</p><p class="note">${esc(whyOf(a.follow))}</p><details class="df-answer"><summary>Your reply · ${noteOf(D.words(a.reply), a.replySeconds)}</summary><p class="transcript">${esc(a.reply)}</p></details></div>` : ''}
         ${q.listenFor.length ? `<fieldset class="bh-heard df-heard"><legend>Did your answer cover these? Tick only what you clearly said.</legend>${q.listenFor.map((x, k) => `<label class="selfcheck"><input type="checkbox" data-df-heard="${i}-${k}" ${ticked.includes(k) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</fieldset>` : ''}</li>`;
     };
     $('#app').innerHTML = `<section class="flow-screen df-debrief"><div class="eyebrow">${line ? 'RÉSUMÉ' : 'PROJECT'} DEFENCE · DEFENCE OVER</div><h1 class="bh-title">You answered ${s.answers.length} of ${plural(n, 'question')}.</h1>
       <p class="df-quote" id="dfQuote">${line ? `“${esc(s.line)}”` : `<b>Project:</b> ${esc(s.title)} <span class="note">· ${esc(D.kindOf(s.projectKind).label)}</span>`}</p>
-      <p class="bh-honest-box">The questions were chosen by simple rules from the words in your ${line ? 'line' : 'project title'}, and each follow-up from the length of your answer, “I” against “we”, and whether a number was heard. They are not a judgement of you, and nothing here can check whether a claim is true or an answer is good. The ticks are your own call.</p>
+      <p class="bh-honest-box">The questions were chosen by simple rules from the words in your ${line ? 'line' : 'project title'}, and each follow-up from the length of your answer, “I” against “we”, and whether a number was heard. They are not a judgement of you, and nothing here can check whether a claim is true or an answer is good. The ticks are your own call.${anyAi(s) ? AI_NOTE : ''}</p>
       <ol class="bh-debrief">${s.questions.map(item).join('')}</ol>
+      <section class="panel df-ai" id="dfAiPanel" hidden></section>
       ${line ? `<section class="panel df-rewrite" id="dfRewritePanel"><h2>Rewrite the line</h2><p class="note">Your line: “<span id="dfOrig">${esc(s.line)}</span>”</p>
         <ul class="df-hints" id="dfHints"></ul>
         <label for="dfRewrite" class="flow-label">Your new line</label><textarea id="dfRewrite" rows="3" maxlength="${L.line}">${esc(s.rewrite || s.line)}</textarea>
@@ -254,6 +332,7 @@
       savePast();
     });
     if (line) bindRewrite(s);
+    paintAi(s);
     const paintStory = () => { $('#dfStoryActions').innerHTML = storyButtons(s); bindStory(s, paintStory); };
     paintStory();
     $('#dfBack').onclick = () => open();
@@ -294,6 +373,13 @@
     };
     if ($('#dfOpenStories')) $('#dfOpenStories').onclick = () => Behavioural.stories();
   }
+  function aiText(s) {
+    const fb = s.aiFeedback; if (!fb) return '';
+    const r = fb.result, rule = '='.repeat(60);
+    return `\n\n${rule}\n\nAI FEEDBACK (${[fb.provider, fb.model].filter(Boolean).join(' · ') || 'AI'}; it can be wrong, keep only what is true)\n${r.summary}\n` +
+      r.answers.filter(a => s.questions[a.index]).map(a => `\nQUESTION ${a.index + 1}\n${a.didWell ? `Did well: ${a.didWell}\n` : ''}${a.missing ? `Still missing: ${a.missing}\n` : ''}${a.quote ? `Quote: “${a.quote}”\n` : ''}`).join('') +
+      (r.suggestedLine ? `\nSUGGESTED LINE\n${r.suggestedLine}\n${r.newNumbers && r.newNumbers.length ? `Adds a number that is not in your line or your answers (${r.newNumbers.join(', ')}). Use it only if it is true.\n` : ''}` : '');
+  }
   function defenceText(s) {
     const line = s.kind === 'line', rule = '='.repeat(60);
     const qs = s.questions.map((q, i) => {
@@ -301,17 +387,24 @@
       if (!a) return `QUESTION ${i + 1}\n${q.text}\nNot asked.`;
       const ticked = s.heard[i] || [];
       return `QUESTION ${i + 1}\n${q.text}\nWhy it was asked: ${q.why}\n\nYOUR ANSWER (${noteOf(D.words(a.text), a.seconds)})\n${a.text}\n` +
-        (a.follow ? `\nFOLLOW-UP\n${a.follow.text}\nWhy it was asked: ${a.follow.why}\n\nYOUR REPLY (${noteOf(D.words(a.reply), a.replySeconds)})\n${a.reply}\n` : '') +
+        (a.follow ? `\nFOLLOW-UP\n${a.follow.text}\n${whyOf(a.follow)}\n\nYOUR REPLY (${noteOf(D.words(a.reply), a.replySeconds)})\n${a.reply}\n` : '') +
         `\nDID YOUR ANSWER COVER THESE? (your own ticks)\n${q.listenFor.map((x, k) => `[${ticked.includes(k) ? 'x' : ' '}] ${x}`).join('\n')}`;
     }).join(`\n\n${rule}\n\n`);
     return `CASE ROOM — ${line ? 'RÉSUMÉ' : 'PROJECT'} DEFENCE\n${new Date(s.finished).toLocaleString()} · interview conditions\n\n${line ? 'LINE' : `PROJECT (${D.kindOf(s.projectKind).label})`}\n${subject(s)}\n\n` +
-      `Questions were chosen by simple rules from the words in the ${line ? 'line' : 'title'}. They cannot check whether a claim is true or an answer is good.\n\n${rule}\n\n${qs}` +
-      (line ? `\n\n${rule}\n\nREWRITTEN LINE\n${s.rewrite && s.rewrite !== s.line ? s.rewrite : s.putBack ? 'The line above is your rewritten line. You put it back into your résumé.' : 'Not rewritten yet.'}` : '') + '\n';
+      `Questions were chosen by simple rules from the words in the ${line ? 'line' : 'title'}. They cannot check whether a claim is true or an answer is good.${anyAi(s) ? AI_NOTE : ''}\n\n${rule}\n\n${qs}` +
+      (line ? `\n\n${rule}\n\nREWRITTEN LINE\n${s.rewrite && s.rewrite !== s.line ? s.rewrite : s.putBack ? 'The line above is your rewritten line. You put it back into your résumé.' : 'Not rewritten yet.'}` : '') + aiText(s) + '\n';
   }
 
   /* ---------- Integration with the rest of Case Room ---------- */
   const priorHome = home;
   home = function () { bank(); priorHome(); if (location.hash === '#defence') setHash(''); };
+
+  /* The key was added or cleared in Settings: update only the AI parts of the home and debrief screens, never the question screen. */
+  window.addEventListener('ai-change', () => {
+    if (view !== 'defence') return;
+    if (screen === 'home') paintAiNote();
+    else if (screen === 'debrief' && viewing) { const s = past.find(x => x.id === viewing); if (s) paintAi(s); }
+  });
 
   window.DefenceTool = { open, openLine, resume: renderQuestion, state: () => ({ run, past, screen, viewing }) };
 })();
